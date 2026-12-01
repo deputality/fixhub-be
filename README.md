@@ -1,6 +1,6 @@
 # FixHub: backend
 
-Серверная часть платформы FixHub для поиска и заказа услуг местных мастеров (ремонт техники, клининг, сантехника, репетиторство, фотография). Реализована как REST API на ASP.NET Core.
+Серверная часть платформы FixHub для поиска и заказа услуг местных мастеров (ремонт техники, клининг, сантехника, репетиторство, фотография). Реализована как REST API на ASP.NET Core, чат работает через SignalR.
 
 Фронтенд находится в отдельном репозитории: fixhub-fe.
 
@@ -11,6 +11,7 @@
 - PostgreSQL 16 (в Docker)
 - Аутентификация: JWT, пароли хранятся в виде хеша (PasswordHasher)
 - Логирование: Serilog (консоль и файлы `logs/`)
+- Чат и уведомления в реальном времени: SignalR (`/hubs/chat`)
 - Документация API: Swagger (Swashbuckle)
 - Тесты: xUnit (unit и интеграционные)
 - Контейнеризация: Docker, Docker Compose
@@ -31,6 +32,9 @@ docker compose logs -f api
 ```
 
 Swagger: http://localhost:8080/swagger
+Проверка работы: http://localhost:8080/health (ответ `{"status":"ok"}`).
+
+Предупреждение `Failed to determine the https port for redirect` в логе при локальном запуске не мешает работе: контейнер слушает только HTTP.
 
 ### Тестовые данные
 
@@ -38,6 +42,14 @@ Swagger: http://localhost:8080/swagger
 
 ```
 docker compose exec -T db psql -U fixhub -d fixhub -v ON_ERROR_STOP=1 < db/seed.sql
+```
+
+Команда с `<` работает в cmd и bash, но не в PowerShell.
+
+Скрипт не отмечает почту подтверждённой, поэтому мастера из него не будут видны в каталоге. После загрузки выполните (cmd или bash):
+
+```
+docker compose exec -T db psql -U fixhub -d fixhub -c "UPDATE \"Users\" SET \"EmailConfirmed\" = true;"
 ```
 
 В базе появятся пользователи всех ролей, категории (в том числе вложенные), услуги (одна скрыта), заказы в разных статусах, отзывы (один скрыт администратором) и позиции в корзине.
@@ -60,16 +72,24 @@ docker compose down -v     # остановить и удалить данные
 
 ### Настройка через переменные окружения
 
+Задаются в файле `.env` рядом с `docker-compose.yml` (образец: `.env.example`).
+
 | Переменная | По умолчанию | Назначение |
 |---|---|---|
+| `ASPNETCORE_ENVIRONMENT` | `Development` | на сервере `Production` (Swagger отключается) |
 | `POSTGRES_PASSWORD` | `fixhub123` | пароль базы данных |
-| `JWT_KEY` | ключ из appsettings.json | ключ подписи JWT |
+| `JWT_KEY` | ключ из репозитория | ключ подписи JWT, не короче 32 символов |
 | `ADMIN_PASSWORD` | `Admin12345` | пароль администратора, создаваемого при первом запуске |
+| `APP_BASE_URL` | `http://localhost:5173` | адрес сайта для ссылок в письмах |
+| `GOOGLE_CLIENT_ID` | пусто | вход через Google |
+| `TRUSTED_PROXY_NETWORK` | пусто | сеть обратного прокси, например `172.16.0.0/12` |
+| `SMTP_HOST`, `SMTP_PORT`, `SMTP_SSL`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM` | пусто, 587, true | отправка писем; без `SMTP_HOST` письма только пишутся в лог |
 
-Значения по умолчанию подходят только для разработки. Для реального развёртывания задай свои через файл `.env` рядом с `docker-compose.yml`.
-Кроме того, в `docker-compose.yml` стоит `ASPNETCORE_ENVIRONMENT=Development` (нужно для Swagger): на реальном сервере замени его на `Production`.
+Значения по умолчанию подходят только для разработки. Вне `Development` приложение не запустится со стандартным `JWT_KEY`
+и не создаст администратора со стандартным паролем. Пароль уже созданного администратора изменение переменной не меняет.
 
-Фото услуг хранятся в volume `uploads` (`/app/uploads`) и переживают пересборку контейнера. `docker compose down -v` удалит и их.
+Фото хранятся в volume `uploads`, документы мастеров в `private_uploads`; они переживают пересборку контейнера.
+`docker compose down -v` удалит и их.
 
 **CORS.** Фронтенду из другого источника разрешён адрес из `App:BaseUrl`. Чтобы разрешить другие, задай `Cors:AllowedOrigins`
 (в `appsettings.json` или переменными `Cors__AllowedOrigins__0`, `Cors__AllowedOrigins__1`).
@@ -80,13 +100,15 @@ docker compose down -v     # остановить и удалить данные
 Требования: .NET SDK 9, Docker Desktop, инструмент миграций `dotnet tool install --global dotnet-ef`.
 
 ```
+docker compose stop api
 docker compose up -d db
 cd FixHub.Api
 dotnet ef database update
-dotnet run
+dotnet run --urls http://localhost:8080
 ```
 
-Приложение слушает адреса https://localhost:7173 и http://localhost:5239. Swagger: https://localhost:7173/swagger.
+Порт 8080 ожидает фронтенд. Swagger: http://localhost:8080/swagger.
+Без `--urls` используются адреса из `Properties/launchSettings.json` (http://localhost:5239).
 
 Настройки лежат в `FixHub.Api/appsettings.json`:
 
@@ -95,6 +117,13 @@ dotnet run
 | `ConnectionStrings:Default` | строка подключения к PostgreSQL |
 | `Jwt` | ключ подписи, издатель, аудитория, срок жизни токена (минуты) |
 | `Admin` | email и пароль администратора, создаваемого при первом запуске |
+| `App:BaseUrl` | адрес сайта |
+| `Auth:RequireEmailConfirmation` | требовать подтверждение почты (по умолчанию `true`) |
+| `Auth:RequirePerformerSetup` | требовать от мастера чек-лист (по умолчанию `true`) |
+| `Smtp`, `Google` | почта и вход через Google |
+| `Security:MaxLoginAttempts`, `Security:LockoutMinutes` | защита входа от перебора (5 попыток, 15 минут) |
+| `RateLimit` | лимиты запросов, см. «Безопасность» |
+| `Proxy:TrustedNetwork` | сеть обратного прокси |
 | `Database:MigrateOnStartup` | применять миграции при старте (в Docker включено) |
 
 ## Тесты
@@ -104,18 +133,45 @@ docker compose up -d db
 dotnet test FixHub.sln
 ```
 
-Всего 73 теста: 23 unit-теста и 50 интеграционных (авторизация, каталог, корзина, заказы, отзывы, уведомления, статистика). Интеграционные тесты работают на временной базе, рабочая база не затрагивается. Для них должен быть запущен PostgreSQL.
+Интеграционные тесты работают на временной базе, рабочая база не затрагивается. Для них должен быть запущен PostgreSQL.
 
 ## Роли
 
 | Роль | Возможности |
 |---|---|
-| Гость | каталог услуг с рейтингами и отзывами, категории, регистрация, вход |
-| Client | корзина, оформление и отмена заказов, просмотр своих заказов, отзывы о выполненных заказах, уведомления |
-| Performer | свои услуги, обработка заказов, статистика, отзывы о себе и рейтинг, уведомления |
-| Admin | категории, пользователи (блокировка), все заказы, модерация отзывов, статистика платформы |
+| Гость | каталог с рейтингами и отзывами, страницы мастеров, регистрация, вход |
+| Client | корзина и быстрый заказ, свои заказы, заявки на цену, избранное, отзывы, жалобы, чат, уведомления |
+| Performer | услуги, портфолио, расписание, заказы, предложения по заявкам, ответы на отзывы, документы на проверку, статистика, чат |
+| Admin | категории, пользователи (блокировка и проверка мастеров), заказы, отзывы, жалобы, журнал действий, статистика |
 
 Регистрация доступна для ролей Client и Performer. Администратор создаётся автоматически при первом запуске.
+
+### Подтверждение почты
+
+После регистрации приходит письмо со ссылкой (действует 24 часа). Пока почта не подтверждена, можно смотреть каталог,
+но нельзя оформлять заказы и заявки, публиковать услуги и портфолио, оставлять отзывы.
+Услуги и страница мастера с неподтверждённой почтой скрыты. Без настроенного SMTP ссылка пишется в лог: `docker compose logs api`.
+
+### Ступени мастера
+
+| Ступень | Условие | Что доступно |
+|---|---|---|
+| Setup | чек-лист не пройден | настройка профиля; заказы, предложения, портфолио, расписание и ответы на отзывы закрыты |
+| Limited | есть подтверждённая почта, профиль, услуга и документы | до 3 услуг, 5 работ в портфолио, 3 предложений в сутки |
+| Verified | проверен администратором | услуги и предложения без ограничений, до 30 работ в портфолио |
+
+Профиль заполнен, если указаны телефон, описание, специализация и город.
+
+## Безопасность
+
+- Пароли хранятся в виде хеша. После серии неверных паролей вход для email временно закрывается.
+- Смена и сброс пароля завершают все прежние сессии (`TokenVersion`). При смене пароля ответ содержит новый токен.
+  Уже открытое соединение чата живёт до истечения старого токена.
+- Вход через Google в аккаунт с неподтверждённой почтой отменяет прежний пароль и сессии.
+- Лимиты по IP за 10 минут: регистрация 10, письма 5, загрузка файлов 30. Настройки: `RateLimit:Enabled`,
+  `RateLimit:{register|mail|upload}:PermitLimit` и `:WindowMinutes`.
+- За обратным прокси задайте `Proxy:TrustedNetwork`, иначе лимиты будут общими для всех клиентов.
+- Документы мастеров лежат в закрытой папке и отдаются только владельцу и администратору.
 
 ## API
 
@@ -123,19 +179,26 @@ dotnet test FixHub.sln
 
 | Группа | Адреса |
 |---|---|
-| Аутентификация | `POST /api/auth/register`, `POST /api/auth/login`, `GET /api/auth/me` |
+| Аутентификация | `POST /api/auth/register`, `login`, `google`, `forgot-password`, `reset-password`, `confirm-email`, `resend-confirmation`; `GET /api/auth/me` |
+| Профиль | `GET/PUT /api/profile`, `PUT /api/profile/notifications`, `POST /api/profile/password`, `POST /api/profile/delete` |
 | Категории | `GET/POST /api/categories`, `PUT/DELETE /api/categories/{id}` (изменение: Admin) |
-| Каталог | `GET /api/catalog` (фильтры `location`, `lat`+`lng`, `radiusKm`; сортировка `Distance`), `GET /api/catalog/{id}`, `GET /api/catalog/{id}/reviews`, `GET /api/catalog/locations` |
-| Корзина | `GET /api/cart`, `POST /api/cart/items`, `PUT/DELETE /api/cart/items/{id}` |
-| Заказы клиента | `POST /api/orders` (из корзины), `POST /api/orders/quick` (одна услуга без корзины), `GET /api/orders/my`, `GET /api/orders/{id}`, `POST /api/orders/{id}/cancel` |
-| Услуги исполнителя | `GET/POST /api/performer/services`, `PUT /api/performer/services/{id}`, `PATCH .../{id}/hide`, `PATCH .../{id}/show` |
-| Заказы исполнителя | `GET /api/performer/orders`, `POST /api/orders/{id}/confirm`, `.../start`, `.../complete`, `.../reject`, `GET /api/performer/stats` |
-| Портфолио мастера | `GET/POST /api/performer/portfolio`, `PUT/DELETE /api/performer/portfolio/{id}` (фото через `POST /api/performer/uploads`), публично: `GET /api/performers/{id}/portfolio` |
-| Избранное клиента | `GET /api/favorites`, `GET /api/favorites/ids`, `POST/DELETE /api/favorites/services/{id}`, `POST/DELETE /api/favorites/performers/{id}` |
-| Отзывы клиента | `POST /api/reviews`, `GET /api/reviews/my` |
-| Отзывы исполнителя | `GET /api/performer/reviews` (отзывы о себе и общий рейтинг) |
-| Уведомления | `GET /api/notifications` (`onlyUnread`, `page`, `pageSize`), `GET /api/notifications/unread-count`, `POST /api/notifications/{id}/read`, `POST /api/notifications/read-all` |
-| Администратор | `GET /api/admin/users`, `POST /api/admin/users/{id}/block`, `.../unblock`, `GET /api/admin/orders`, `GET /api/admin/reviews`, `POST /api/admin/reviews/{id}/hide`, `.../show`, `GET /api/admin/stats` |
+| Каталог | `GET /api/catalog` (фильтры `location`, `lat`+`lng`, `radiusKm`; сортировка `Distance`), `GET /api/catalog/{id}`, `.../{id}/reviews`, `/api/catalog/locations` |
+| Мастера | `GET /api/performers/{id}`, `.../portfolio`, `.../slots` |
+| Корзина | `GET/DELETE /api/cart`, `POST /api/cart/items`, `PUT/DELETE /api/cart/items/{id}` |
+| Заказы клиента | `POST /api/orders`, `POST /api/orders/quick`, `GET /api/orders/my`, `GET /api/orders/{id}`, `POST /api/orders/{id}/repeat`, `.../cancel` |
+| Чат | `GET/POST /api/orders/{id}/messages`, `GET /api/orders/messages/unread`, `/hubs/chat` |
+| Заявки на цену | `POST /api/requests`, `GET /api/requests/my`, `GET /api/requests/{id}`, `POST .../cancel`, `POST .../offers/{offerId}/accept` |
+| Кабинет мастера | `GET /api/performer/onboarding`, `.../stats`, `.../orders`, `.../reviews`, `.../requests`; `PUT/DELETE /api/performer/requests/{id}/offer` |
+| Услуги мастера | `GET/POST /api/performer/services`, `PUT .../{id}`, `PATCH .../{id}/hide`, `.../show` |
+| Обработка заказов | `POST /api/orders/{id}/confirm`, `.../start`, `.../complete`, `.../reject` |
+| Расписание и портфолио | `GET/PUT /api/performer/schedule`, `GET/POST /api/performer/portfolio`, `PUT/DELETE .../{id}`, `POST /api/uploads` |
+| Проверка мастера | `GET /api/performer/verification`, `POST .../documents`, `DELETE .../documents/{id}` |
+| Избранное | `GET /api/favorites`, `.../ids`, `POST/DELETE /api/favorites/services/{id}`, `.../performers/{id}` |
+| Отзывы и жалобы | `POST /api/reviews`, `GET /api/reviews/my`, `POST/DELETE /api/performer/reviews/{id}/reply`, `POST /api/complaints` |
+| Уведомления | `GET /api/notifications`, `.../unread-count`, `POST .../{id}/read`, `.../read-all` |
+| Админ: пользователи | `GET /api/admin/users`, `POST .../{id}/block`, `unblock`, `verify`, `unverify`, `GET .../{id}/documents` |
+| Админ: модерация | `GET /api/admin/reviews`, `POST .../{id}/hide`, `show`; `GET /api/admin/complaints`, `POST .../{id}/resolve`, `reject`; `GET /api/admin/categories`, `POST .../{id}/hide`, `show` |
+| Админ: прочее | `GET /api/admin/orders`, `/api/admin/audit`, `/api/admin/stats`, `/api/admin/stats/orders-by-day` |
 
 Заказ проходит статусы: `New` → `Confirmed` → `InProgress` → `Completed`; из `New` его можно отменить (`Cancelled`): клиент через `cancel`, исполнитель через `reject`. Каждый переход записывается в историю. Корзина при оформлении делится на отдельные заказы по исполнителям.
 
@@ -158,12 +221,17 @@ dotnet test FixHub.sln
 | 403 | недостаточно прав или пользователь заблокирован |
 | 404 | объект не найден |
 | 409 | конфликт (email занят, недопустимый переход статуса заказа, повторный отзыв на ту же позицию) |
+| 429 | слишком много запросов или попыток входа |
+
+При 403 поле `code` может быть `email_not_confirmed` или `performer_setup_incomplete`.
 
 ## Структура репозитория
 
 ```
 FixHub.Api/        приложение
+  Common/          ошибки, фильтры, лимиты запросов
   Controllers/     контроллеры API
+  Hubs/            чат (SignalR)
   Data/            AppDbContext
   DTOs/            объекты запросов и ответов
   Migrations/      миграции EF Core
@@ -179,7 +247,7 @@ docker-compose.yml API + PostgreSQL
 
 ## База данных
 
-Сущности: User, Category (с вложенностью), Service, CartItem, Order, OrderItem, OrderStatusHistory, Review, Notification, PortfolioItem, FavoriteService, FavoritePerformer. ER-диаграмма: docs/fixhub - fixhub - public.png.
+Сущности: User, Category (с вложенностью), Service, CartItem, Order, OrderItem, OrderStatusHistory, Review, Notification, PortfolioItem, FavoriteService, FavoritePerformer, а также сообщения чата, заявки и предложения цены, расписание, жалобы, документы мастеров и журнал действий. ER-диаграмма: docs/fixhub - fixhub - public.png.
 
 - Денежные значения хранятся в типе numeric (decimal), время в UTC.
 - Уникальный email пользователя; в корзине уникальная пара (клиент, услуга).
@@ -187,11 +255,13 @@ docker-compose.yml API + PostgreSQL
 - Ограничения: цена не меньше нуля, количество больше нуля, оценка отзыва от 1 до 5, один отзыв на позицию заказа (уникальный индекс). Для уведомлений есть индекс по паре (пользователь, прочитано).
 - Роли и статусы хранятся в виде текста.
 
-## Статус разработки
+## Если не запускается
 
-Готово: регистрация, вход, JWT и роли; категории; услуги исполнителя; публичный каталог с поиском, фильтрами, сортировкой и рейтингом; корзина; оформление заказа в одной транзакции со статусами и историей; кабинеты клиента, исполнителя и администратора; отзывы и рейтинги с модерацией; уведомления внутри приложения; статистика административной панели; единый формат ошибок и журналирование; unit- и интеграционные тесты; ER-диаграмма и тестовые данные; запуск через Docker Compose.
-
-В планах (дополнительно): клиентская часть (fixhub-fe).
+| Симптом | Что проверить |
+|---|---|
+| Контейнер `api` не `healthy` | `docker compose logs api --tail 100` |
+| `port is already allocated` | заняты порты 5432 или 8080 |
+| `localhost:8080` обрывает соединение, а `127.0.0.1:8080` работает | порт на IPv6 занят другим процессом: `netstat -ano \| findstr :8080` |
 
 ## Превью ссылок (Open Graph)
 
