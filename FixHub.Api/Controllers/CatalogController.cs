@@ -1,4 +1,5 @@
 ﻿using System.Linq.Expressions;
+using System.Text.RegularExpressions;
 using FixHub.Api.Data;
 using FixHub.Api.DTOs;
 using FixHub.Api.Models;
@@ -57,10 +58,32 @@ public class CatalogController : ControllerBase
         if (hasPoint && query.RadiusKm != null)
             q = q.Where(GeoMath.Within(query.Lat!.Value, query.Lng!.Value, query.RadiusKm.Value));
 
+        // фраза целиком в названии, а также слова запроса и слова той же темы
+        string? phrase = null;
+        SearchQuery? words = null;
+
         if (!string.IsNullOrWhiteSpace(query.Search))
         {
-            var pattern = $"%{EscapeLike(query.Search.Trim())}%";
-            q = q.Where(s => EF.Functions.ILike(s.Title, pattern));
+            var like = phrase = $"%{EscapeLike(query.Search.Trim())}%";
+            words = SearchQuery.Parse(query.Search);
+
+            if (words.Direct == null || words.Expanded == null)
+            {
+                q = q.Where(s => EF.Functions.ILike(s.Title, like));
+            }
+            else
+            {
+                var direct = words.Direct;
+                var expanded = words.Expanded;
+
+                q = q.Where(s => EF.Functions.ILike(s.Title, like)
+                    || Regex.IsMatch(s.Title, expanded, RegexOptions.IgnoreCase)
+                    || Regex.IsMatch(s.Description, direct, RegexOptions.IgnoreCase)
+                    || Regex.IsMatch(s.Category.Name, expanded, RegexOptions.IgnoreCase)
+                    || (s.Category.Parent != null && Regex.IsMatch(s.Category.Parent.Name, expanded, RegexOptions.IgnoreCase))
+                    || (s.Performer.Specialization != null
+                        && Regex.IsMatch(s.Performer.Specialization, expanded, RegexOptions.IgnoreCase)));
+            }
         }
 
         if (query.CategoryId != null)
@@ -108,6 +131,7 @@ public class CatalogController : ControllerBase
             // NULL в PostgreSQL при сортировке по возрастанию идёт в конце,
             // то есть мастера без точки на карте оказываются последними
             CatalogSort.Distance => q.OrderBy(distance!).ThenBy(s => s.Id),
+            CatalogSort.Relevance when phrase != null => ByRelevance(q, phrase, words!),
             _ => q.OrderByDescending(s => s.CreatedAt).ThenBy(s => s.Id)
         };
 
@@ -130,6 +154,29 @@ public class CatalogController : ControllerBase
             TotalCount = totalCount,
             TotalPages = (int)Math.Ceiling(totalCount / (double)query.PageSize)
         });
+    }
+
+    // Сначала совпадения в названии, затем в категории; при равенстве выше рейтинг
+    private IOrderedQueryable<Service> ByRelevance(IQueryable<Service> q, string phrase, SearchQuery words)
+    {
+        var ordered = q.OrderByDescending(s => EF.Functions.ILike(s.Title, phrase));
+
+        if (words.Direct != null && words.Expanded != null)
+        {
+            var direct = words.Direct;
+            var expanded = words.Expanded;
+
+            ordered = ordered
+                .ThenByDescending(s => Regex.IsMatch(s.Title, direct, RegexOptions.IgnoreCase))
+                .ThenByDescending(s => Regex.IsMatch(s.Category.Name, expanded, RegexOptions.IgnoreCase))
+                .ThenByDescending(s => Regex.IsMatch(s.Title, expanded, RegexOptions.IgnoreCase));
+        }
+
+        return ordered
+            .ThenByDescending(s => _db.Reviews
+                .Where(r => r.ServiceId == s.Id && !r.IsHidden)
+                .Average(r => (decimal?)r.Rating) ?? 0)
+            .ThenBy(s => s.Id);
     }
 
     // Города мастеров, чьи услуги сейчас есть в каталоге: для подсказок в поиске
