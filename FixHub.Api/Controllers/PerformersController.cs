@@ -25,7 +25,7 @@ public class PerformersController : ControllerBase
     {
         var performer = await _db.Users
             .AsNoTracking()
-            .Where(u => u.Id == id && u.Role == UserRole.Performer && !u.IsBlocked)
+            .Where(u => u.Id == id && u.Role == UserRole.Performer && !u.IsBlocked && u.EmailConfirmed)
             .Select(u => new PerformerPublicDto
             {
                 Id = u.Id,
@@ -66,7 +66,7 @@ public class PerformersController : ControllerBase
     public async Task<ActionResult<List<PortfolioItemDto>>> GetPortfolio(int id)
     {
         var exists = await _db.Users
-            .AnyAsync(u => u.Id == id && u.Role == UserRole.Performer && !u.IsBlocked);
+            .AnyAsync(u => u.Id == id && u.Role == UserRole.Performer && !u.IsBlocked && u.EmailConfirmed);
 
         if (!exists)
             return NotFound(new { error = "Мастер не найден" });

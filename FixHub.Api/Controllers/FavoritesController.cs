@@ -1,4 +1,4 @@
-using FixHub.Api.Data;
+﻿using FixHub.Api.Data;
 using FixHub.Api.DTOs;
 using FixHub.Api.Models;
 using FixHub.Api.Services;
@@ -46,7 +46,8 @@ public class FavoritesController : ControllerBase
             .AsNoTracking()
             .Where(f => f.UserId == userId
                 && f.Performer.Role == UserRole.Performer
-                && !f.Performer.IsBlocked)
+                && !f.Performer.IsBlocked
+                && f.Performer.EmailConfirmed)
             .OrderByDescending(f => f.CreatedAt).ThenByDescending(f => f.Id)
             .Select(f => new FavoritePerformerDto
             {
@@ -142,7 +143,7 @@ public class FavoritesController : ControllerBase
         var userId = CurrentUserId;
 
         var exists = await _db.Users.AnyAsync(u =>
-            u.Id == performerId && u.Role == UserRole.Performer && !u.IsBlocked);
+            u.Id == performerId && u.Role == UserRole.Performer && !u.IsBlocked && u.EmailConfirmed);
 
         if (!exists)
             return NotFound(new { error = "Мастер не найден" });

@@ -1,4 +1,4 @@
-using System.Linq.Expressions;
+﻿using System.Linq.Expressions;
 using FixHub.Api.Data;
 using FixHub.Api.DTOs;
 using FixHub.Api.Models;
@@ -42,9 +42,9 @@ public static class ServiceProjection
             .Count(r => r.PerformerId == s.PerformerId && !r.IsHidden)
     };
 
-    // Услуга видна в каталоге: активна, исполнитель не заблокирован, категория не скрыта
+    // Услуга видна в каталоге: активна, исполнитель не заблокирован и подтвердил почту, категория не скрыта
     public static readonly Expression<Func<Service, bool>> IsVisible = s =>
-        s.IsActive && !s.Performer.IsBlocked
+        s.IsActive && !s.Performer.IsBlocked && s.Performer.EmailConfirmed
         && !s.Category.IsHidden
         && (s.Category.Parent == null || !s.Category.Parent.IsHidden);
 
