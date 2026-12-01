@@ -134,5 +134,6 @@ public class PerformerLimitsDto
 {
     public int? MaxServices { get; set; }
     public int MaxPortfolioItems { get; set; }
-    public bool CanSendOffers { get; set; }
+    // null: без ограничений (мастер проверен администратором)
+    public int? MaxOffersPerDay { get; set; }
 }

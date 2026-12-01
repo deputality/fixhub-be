@@ -1,4 +1,5 @@
-using System.Linq.Expressions;
+﻿using System.Linq.Expressions;
+using FixHub.Api.Common;
 using FixHub.Api.Data;
 using FixHub.Api.DTOs;
 using FixHub.Api.Models;
@@ -89,6 +90,7 @@ public class PriceRequestsController : ControllerBase
 
     [Authorize(Roles = "Client")]
     [HttpPost("api/requests")]
+    [RequireConfirmedEmail]
     public async Task<ActionResult<RequestDto>> Create(CreateRequestRequest request)
     {
         var userId = CurrentUserId;
@@ -366,14 +368,13 @@ public class PriceRequestsController : ControllerBase
     // Создаёт предложение или меняет своё, пока клиент не выбрал
     [Authorize(Roles = "Performer")]
     [HttpPut("api/performer/requests/{id:int}/offer")]
+    [RequireConfirmedEmail]
+    [RequirePerformerStage]
     public async Task<ActionResult<OfferDto>> SaveOffer(int id, SaveOfferRequest body)
     {
         var userId = CurrentUserId;
 
         var isVerified = await _db.Users.Where(u => u.Id == userId).Select(u => u.IsVerified).FirstAsync();
-        if (!PerformerLimits.For(isVerified).CanSendOffers)
-            return StatusCode(StatusCodes.Status403Forbidden, new { error = PerformerLimits.OffersMessage });
-
         var request = await _db.PriceRequests
             .Include(r => r.Client)
             .FirstOrDefaultAsync(r => r.Id == id);
@@ -395,6 +396,19 @@ public class PriceRequestsController : ControllerBase
             .FirstOrDefaultAsync(o => o.RequestId == id && o.PerformerId == userId);
 
         var notify = false;
+
+        // лимит предложений в сутки у непроверенного мастера; правка уже отправленного предложения лимит не тратит
+        if (offer == null || offer.Status == OfferStatus.Withdrawn)
+        {
+            var maxPerDay = PerformerLimits.For(isVerified).MaxOffersPerDay;
+            if (maxPerDay != int.MaxValue)
+            {
+                var since = DateTime.UtcNow.AddHours(-24);
+                var sent = await _db.PriceOffers.CountAsync(o => o.PerformerId == userId && o.CreatedAt > since);
+                if (sent >= maxPerDay)
+                    return StatusCode(StatusCodes.Status403Forbidden, new { error = PerformerLimits.OffersMessage(maxPerDay) });
+            }
+        }
 
         if (offer == null)
         {
