@@ -25,6 +25,17 @@ public class User
     public UserRole Role { get; set; }
     public bool IsBlocked { get; set; }
 
+    // Почта подтверждена переходом по ссылке из письма (или входом через Google).
+    // Пока не подтверждена, человек может смотреть каталог, но не делает заказы и не публикует услуги
+    public bool EmailConfirmed { get; set; }
+
+    // В базе лежит только хэш токена из письма; SentAt нужен для срока жизни ссылки и паузы между письмами
+    public string? EmailConfirmationTokenHash { get; set; }
+    public DateTime? EmailConfirmationSentAt { get; set; }
+
+    // Версия сессий: попадает в токен. Увеличиваем (смена или сброс пароля), и все выданные раньше токены перестают работать
+    public int TokenVersion { get; set; }
+
     // Присылать ли уведомления о заказах на почту
     public bool EmailNotifications { get; set; } = true;
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;

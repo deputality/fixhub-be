@@ -5,6 +5,8 @@ using FixHub.Api.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
+using FixHub.Api.Common;
+using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
 using System.Security.Cryptography;
 using System.Text;
@@ -23,6 +25,7 @@ public class AuthController : ControllerBase
     private readonly IHttpClientFactory _httpFactory;
     private readonly IEmailSender _email;
     private readonly ILoginThrottle _throttle;
+    private readonly EmailConfirmationService _confirmation;
 
     public AuthController(
         AppDbContext db,
@@ -32,7 +35,8 @@ public class AuthController : ControllerBase
         IConfiguration config,
         IHttpClientFactory httpFactory,
         IEmailSender email,
-        ILoginThrottle throttle)
+        ILoginThrottle throttle,
+        EmailConfirmationService confirmation)
     {
         _db = db;
         _hasher = hasher;
@@ -42,9 +46,11 @@ public class AuthController : ControllerBase
         _httpFactory = httpFactory;
         _email = email;
         _throttle = throttle;
+        _confirmation = confirmation;
     }
 
     [HttpPost("register")]
+    [EnableRateLimiting(RateLimits.Register)]
     public async Task<ActionResult<AuthResponse>> Register(RegisterRequest request)
     {
         if (request.Role != UserRole.Client && request.Role != UserRole.Performer)
@@ -60,7 +66,9 @@ public class AuthController : ControllerBase
             Email = email,
             FullName = request.FullName.Trim(),
             Phone = request.Phone?.Trim(),
-            Role = request.Role
+            Role = request.Role,
+            // если требование отключено в настройках, считаем почту подтверждённой сразу
+            EmailConfirmed = !_confirmation.Required
         };
         user.PasswordHash = _hasher.HashPassword(user, request.Password);
 
@@ -68,6 +76,10 @@ public class AuthController : ControllerBase
         await _db.SaveChangesAsync();
 
         _logger.LogInformation("Зарегистрирован пользователь {UserId} с ролью {Role}", user.Id, user.Role);
+
+        // письмо со ссылкой; вход при этом не блокируется, ограничены только заказы и публикация услуг
+        if (!user.EmailConfirmed)
+            await _confirmation.SendAsync(user, force: true);
 
         return Ok(BuildResponse(user));
     }
@@ -148,7 +160,9 @@ public class AuthController : ControllerBase
             {
                 Email = email,
                 FullName = name.Length > 200 ? name[..200] : name,
-                Role = role
+                Role = role,
+                // Google уже проверил, что адрес принадлежит человеку
+                EmailConfirmed = true
             };
             // пароль не используется: ставим случайный, чтобы по нему нельзя было войти
             user.PasswordHash = _hasher.HashPassword(user, Guid.NewGuid().ToString("N") + Guid.NewGuid().ToString("N"));
@@ -164,6 +178,24 @@ public class AuthController : ControllerBase
         }
         else
         {
+            // Почта не была подтверждена: значит, пароль мог задать посторонний, зарегистрировавшись на чужой адрес.
+            // Владелец адреса сейчас доказал это через Google, поэтому прежний пароль, сессии и ссылки отменяем.
+            // Свой пароль можно задать через «Забыли пароль»
+            if (!user.EmailConfirmed)
+            {
+                user.EmailConfirmed = true;
+                user.EmailConfirmationTokenHash = null;
+                user.PasswordHash = _hasher.HashPassword(user, Convert.ToHexString(RandomNumberGenerator.GetBytes(32)));
+                user.TokenVersion++;
+
+                var links = await _db.PasswordResetTokens
+                    .Where(t => t.UserId == user.Id && t.UsedAt == null)
+                    .ToListAsync();
+                foreach (var link in links) link.UsedAt = DateTime.UtcNow;
+
+                await _db.SaveChangesAsync();
+            }
+
             _logger.LogInformation("Вход через Google: пользователь {UserId}", user.Id);
         }
 
@@ -213,6 +245,7 @@ public class AuthController : ControllerBase
     // Шаг 1 восстановления пароля: отправляем ссылку на почту.
     // Ответ всегда одинаковый, чтобы по нему нельзя было узнать, зарегистрирован ли email.
     [HttpPost("forgot-password")]
+    [EnableRateLimiting(RateLimits.Mail)]
     public async Task<IActionResult> ForgotPassword(ForgotPasswordRequest request)
     {
         const string answer = "Если такой email зарегистрирован, мы отправили на него ссылку для сброса пароля";
@@ -280,10 +313,49 @@ public class AuthController : ControllerBase
 
         token.User.PasswordHash = _hasher.HashPassword(token.User, request.NewPassword);
         token.UsedAt = DateTime.UtcNow;
+        // все прежние сессии завершаются
+        token.User.TokenVersion++;
+        // ссылка пришла на почту, значит адрес принадлежит этому человеку
+        token.User.EmailConfirmed = true;
+        token.User.EmailConfirmationTokenHash = null;
         await _db.SaveChangesAsync();
 
         _logger.LogInformation("Пароль пользователя {UserId} сброшен по ссылке из письма", token.UserId);
         return Ok(new { message = "Пароль изменён. Теперь можно войти." });
+    }
+
+    // Ссылка из письма: подтверждает почту. Вход не нужен, чтобы ссылка работала в любом браузере
+    [HttpPost("confirm-email")]
+    public async Task<IActionResult> ConfirmEmail(ConfirmEmailRequest request)
+    {
+        if (!await _confirmation.ConfirmAsync(request.Token.Trim()))
+            return BadRequest(new { error = "Ссылка недействительна или устарела. Запросите новое письмо в личном кабинете." });
+
+        return Ok(new { message = "Почта подтверждена" });
+    }
+
+    // Отправить письмо ещё раз (не чаще раза в минуту)
+    [Authorize]
+    [HttpPost("resend-confirmation")]
+    [EnableRateLimiting(RateLimits.Mail)]
+    public async Task<IActionResult> ResendConfirmation()
+    {
+        var idClaim = User.FindFirst("sub")?.Value;
+        if (!int.TryParse(idClaim, out var userId))
+            return Unauthorized();
+
+        var user = await _db.Users.FindAsync(userId);
+        if (user == null || user.IsBlocked)
+            return Unauthorized();
+
+        if (user.EmailConfirmed)
+            return Ok(new { message = "Почта уже подтверждена", alreadyConfirmed = true });
+
+        if (!await _confirmation.SendAsync(user))
+            return StatusCode(StatusCodes.Status429TooManyRequests,
+                new { error = "Письмо уже отправлено. Повторить можно через минуту" });
+
+        return Ok(new { message = $"Мы отправили письмо на {user.Email}", alreadyConfirmed = false });
     }
 
     private static string HashToken(string token) =>
@@ -321,6 +393,7 @@ public class AuthController : ControllerBase
         Email = user.Email,
         FullName = user.FullName,
         Phone = user.Phone,
-        Role = user.Role.ToString()
+        Role = user.Role.ToString(),
+        EmailConfirmed = user.EmailConfirmed
     };
 }

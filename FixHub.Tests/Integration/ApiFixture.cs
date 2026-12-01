@@ -1,8 +1,10 @@
 ﻿using FixHub.Api.Data;
 using FixHub.Api.Services;
+using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
 using Xunit;
@@ -17,6 +19,8 @@ public class ApiFixture : IAsyncLifetime
 
     private readonly string _dbName = $"fixhub_test_{Guid.NewGuid():N}";
     private WebApplicationFactory<Program> _factory = null!;
+    private WebApplicationFactory<Program>? _strictFactory;
+    private WebApplicationFactory<Program>? _setupFactory;
 
     private string ConnectionString => $"{ServerPart};Database={_dbName}";
 
@@ -24,6 +28,38 @@ public class ApiFixture : IAsyncLifetime
 
     // Для WebSocket-тестов: соединения с SignalR идут в то же запущенное приложение
     public HttpMessageHandler CreateHandler() => _factory.Server.CreateHandler();
+
+    // Клиент приложения, где подтверждение почты включено (в основном Client оно выключено,
+    // чтобы тесты других разделов могли сразу заказывать и публиковать услуги)
+    public HttpClient CreateStrictClient()
+    {
+        _strictFactory ??= _factory.WithWebHostBuilder(builder =>
+            builder.ConfigureAppConfiguration((_, config) =>
+                config.AddInMemoryCollection(new Dictionary<string, string?> { ["Auth:RequireEmailConfirmation"] = "true" })));
+
+        return _strictFactory.CreateClient(new WebApplicationFactoryClientOptions
+        {
+            BaseAddress = new Uri("https://localhost")
+        });
+    }
+
+    // Приложение с полным чек-листом мастера: почта, профиль, услуга и документы нужны, чтобы работать с заказами
+    // (в основном Client это отключено, чтобы тесты других разделов не проходили чек-лист каждый раз)
+    public HttpClient CreateSetupClient()
+    {
+        _setupFactory ??= _factory.WithWebHostBuilder(builder =>
+            builder.ConfigureAppConfiguration((_, config) =>
+                config.AddInMemoryCollection(new Dictionary<string, string?>
+                {
+                    ["Auth:RequireEmailConfirmation"] = "true",
+                    ["Auth:RequirePerformerSetup"] = "true"
+                })));
+
+        return _setupFactory.CreateClient(new WebApplicationFactoryClientOptions
+        {
+            BaseAddress = new Uri("https://localhost")
+        });
+    }
 
     // Вместо настоящей почты письма собираются здесь: из них тесты берут ссылку для сброса пароля
     public FakeEmailSender Emails { get; } = new();
@@ -41,7 +77,11 @@ public class ApiFixture : IAsyncLifetime
 
         // 3. Запускаем приложение внутри теста (при старте создаётся администратор)
         _factory = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
-            builder.ConfigureTestServices(services => services.AddSingleton<IEmailSender>(Emails)));
+        {
+            builder.ConfigureTestServices(services => services.AddSingleton<IEmailSender>(Emails));
+            builder.ConfigureAppConfiguration((_, config) =>
+                config.AddInMemoryCollection(new Dictionary<string, string?> { ["Auth:RequireEmailConfirmation"] = "false", ["Auth:RequirePerformerSetup"] = "false", ["RateLimit:Enabled"] = "false" }));
+        });
         Client = _factory.CreateClient(new WebApplicationFactoryClientOptions
         {
             BaseAddress = new Uri("https://localhost")
@@ -53,6 +93,10 @@ public class ApiFixture : IAsyncLifetime
     public async Task DisposeAsync()
     {
         Client.Dispose();
+        if (_strictFactory != null)
+            await _strictFactory.DisposeAsync();
+        if (_setupFactory != null)
+            await _setupFactory.DisposeAsync();
         await _factory.DisposeAsync();
 
         // Удаляем временную базу
