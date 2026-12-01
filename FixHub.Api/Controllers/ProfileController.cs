@@ -18,17 +18,20 @@ public class ProfileController : ControllerBase
     private readonly IPasswordHasher<User> _hasher;
     private readonly IWebHostEnvironment _env;
     private readonly ILogger<ProfileController> _logger;
+    private readonly ITokenService _tokens;
 
     public ProfileController(
         AppDbContext db,
         IPasswordHasher<User> hasher,
         IWebHostEnvironment env,
-        ILogger<ProfileController> logger)
+        ILogger<ProfileController> logger,
+        ITokenService tokens)
     {
         _db = db;
         _hasher = hasher;
         _env = env;
         _logger = logger;
+        _tokens = tokens;
     }
 
     private int CurrentUserId => int.Parse(User.FindFirst("sub")!.Value);
@@ -97,8 +100,19 @@ public class ProfileController : ControllerBase
             return BadRequest(new { error = "Текущий пароль указан неверно" });
 
         user.PasswordHash = _hasher.HashPassword(user, request.NewPassword);
+        user.TokenVersion++;
+
+        // неиспользованные ссылки сброса пароля тоже больше не нужны
+        var links = await _db.PasswordResetTokens
+            .Where(t => t.UserId == user.Id && t.UsedAt == null)
+            .ToListAsync();
+        foreach (var link in links) link.UsedAt = DateTime.UtcNow;
+
         await _db.SaveChangesAsync();
-        return Ok(new { message = "Пароль изменён" });
+
+        // остальные устройства выходят, а этому выдаём новый токен
+        var (token, expiresAt) = _tokens.CreateToken(user);
+        return Ok(new { message = "Пароль изменён", token, expiresAt });
     }
 
     // Удаление аккаунта. Заказы, отзывы и история связаны с другими людьми, поэтому строку пользователя

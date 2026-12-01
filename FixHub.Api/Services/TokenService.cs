@@ -33,7 +33,8 @@ public class TokenService : ITokenService
         {
             new("sub", user.Id.ToString()),
             new("email", user.Email),
-            new("role", user.Role.ToString())
+            new("role", user.Role.ToString()),
+            new("ver", user.TokenVersion.ToString())
         };
 
         var token = new JwtSecurityToken(

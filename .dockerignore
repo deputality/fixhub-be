@@ -3,3 +3,6 @@
 .git
 .vs
 **/logs
+**/.env
+**/uploads
+**/private-uploads
