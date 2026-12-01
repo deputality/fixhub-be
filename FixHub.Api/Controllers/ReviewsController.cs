@@ -1,4 +1,5 @@
-﻿using FixHub.Api.Data;
+﻿using FixHub.Api.Common;
+using FixHub.Api.Data;
 using FixHub.Api.DTOs;
 using FixHub.Api.Models;
 using FixHub.Api.Services;
@@ -41,6 +42,7 @@ public class ReviewsController : ControllerBase
 
     [Authorize(Roles = "Client")]
     [HttpPost]
+    [RequireConfirmedEmail]
     public async Task<ActionResult<ReviewDto>> Create(CreateReviewRequest request)
     {
         var userId = CurrentUserId;
@@ -192,6 +194,7 @@ public class ReviewsController : ControllerBase
     // Создаёт ответ или меняет уже написанный
     [Authorize(Roles = "Performer")]
     [HttpPost("~/api/performer/reviews/{id:int}/reply")]
+    [RequirePerformerStage]
     public async Task<ActionResult<ReviewDto>> Reply(int id, ReviewReplyRequest request)
     {
         var userId = CurrentUserId;
