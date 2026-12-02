@@ -1,4 +1,4 @@
-using FixHub.Api.Common;
+﻿using FixHub.Api.Common;
 using FixHub.Api.Data;
 using FixHub.Api.DTOs;
 using FixHub.Api.Models;
@@ -32,6 +32,7 @@ public class ScheduleController : ControllerBase
     // Список целиком заменяет прежнее расписание
     [Authorize(Roles = "Performer")]
     [HttpPut("api/performer/schedule")]
+    [RequirePerformerStage]
     public async Task<ActionResult<List<WorkingDayDto>>> Save(SaveScheduleRequest request)
     {
         var userId = CurrentUserId;
@@ -77,7 +78,7 @@ public class ScheduleController : ControllerBase
     public async Task<ActionResult<SlotsDto>> GetSlots(int id, [FromQuery] DateOnly date)
     {
         var exists = await _db.Users
-            .AnyAsync(u => u.Id == id && u.Role == UserRole.Performer && !u.IsBlocked);
+            .AnyAsync(u => u.Id == id && u.Role == UserRole.Performer && !u.IsBlocked && u.EmailConfirmed);
 
         if (!exists)
             return NotFound(new { error = "Мастер не найден" });

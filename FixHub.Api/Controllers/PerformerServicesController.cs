@@ -1,4 +1,5 @@
-﻿using FixHub.Api.Data;
+﻿using FixHub.Api.Common;
+using FixHub.Api.Data;
 using FixHub.Api.DTOs;
 using FixHub.Api.Models;
 using FixHub.Api.Services;
@@ -39,6 +40,7 @@ public class PerformerServicesController : ControllerBase
     }
 
     [HttpPost]
+    [RequireConfirmedEmail]
     public async Task<ActionResult<ServiceDto>> Create(ServiceRequest request)
     {
         if (!await _db.Categories.AnyAsync(c => c.Id == request.CategoryId))
@@ -70,6 +72,7 @@ public class PerformerServicesController : ControllerBase
     }
 
     [HttpPut("{id:int}")]
+    [RequireConfirmedEmail]
     public async Task<ActionResult<ServiceDto>> Update(int id, ServiceRequest request)
     {
         var service = await FindMine(id);
@@ -98,6 +101,7 @@ public class PerformerServicesController : ControllerBase
 
     // Показать услугу снова
     [HttpPatch("{id:int}/show")]
+    [RequireConfirmedEmail]
     public Task<ActionResult<ServiceDto>> Show(int id) => SetActive(id, true);
 
     private async Task<ActionResult<ServiceDto>> SetActive(int id, bool isActive)

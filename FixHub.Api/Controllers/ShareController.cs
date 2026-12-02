@@ -1,4 +1,4 @@
-using System.Net;
+﻿using System.Net;
 using FixHub.Api.Data;
 using FixHub.Api.Models;
 using FixHub.Api.Services;
@@ -66,7 +66,7 @@ public class ShareController : ControllerBase
     {
         var performer = await _db.Users
             .AsNoTracking()
-            .Where(u => u.Id == id && u.Role == UserRole.Performer && !u.IsBlocked)
+            .Where(u => u.Id == id && u.Role == UserRole.Performer && !u.IsBlocked && u.EmailConfirmed)
             .Select(u => new
             {
                 u.FullName,

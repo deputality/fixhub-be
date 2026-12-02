@@ -71,6 +71,10 @@ try
     var jwtKey = builder.Configuration["Jwt:Key"]
         ?? throw new InvalidOperationException("Jwt:Key не задан в настройках");
 
+    // Вне разработки не запускаемся с ключом из репозитория: зная его, можно подделать токен любого пользователя
+    if (!builder.Environment.IsDevelopment())
+        DefaultSecrets.CheckJwtKey(jwtKey);
+
     builder.Services
         .AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
         .AddJwtBearer(options =>
@@ -114,20 +118,30 @@ try
                         return;
                     }
 
-                    var blocked = await db.Users
+                    var account = await db.Users
                         .AsNoTracking()
                         .Where(u => u.Id == userId)
-                        .Select(u => (bool?)u.IsBlocked)
+                        .Select(u => new { u.IsBlocked, u.TokenVersion })
                         .FirstOrDefaultAsync();
 
-                    // null: пользователя нет, true: заблокирован
-                    if (blocked != false)
+                    // null: пользователя нет
+                    if (account == null || account.IsBlocked)
+                    {
                         ctx.Fail("Пользователь заблокирован или не найден");
+                        return;
+                    }
+
+                    // токены, выданные до появления версии, считаются версией 0
+                    if ((ctx.Principal?.FindFirst("ver")?.Value ?? "0") != account.TokenVersion.ToString())
+                        ctx.Fail("Сессия завершена, войдите снова");
                 }
             };
         });
 
     builder.Services.AddAuthorization();
+
+    // Ограничение частоты запросов по IP: регистрация, письма, загрузка файлов
+    builder.Services.AddAppRateLimits(builder.Configuration);
 
     // WebSocket-чат (SignalR): сообщения, «прочитано», «печатает» и значки приходят без опроса сервера
     builder.Services.AddSignalR();
@@ -149,11 +163,16 @@ try
     builder.Services.AddScoped<IRealtimeNotifier, RealtimeNotifier>();
     builder.Services.AddScoped<IAuditService, AuditService>();
     builder.Services.AddScoped<IChatService, ChatService>();
+    builder.Services.AddScoped<EmailConfirmationService>();
+    builder.Services.AddScoped<PerformerAccessService>();
     builder.Services.AddSingleton<IEmailSender, SmtpEmailSender>();
     builder.Services.AddSingleton<ILoginThrottle, LoginThrottle>();
     builder.Services.AddHostedService<EmailNotificationWorker>();
 
     var app = builder.Build();
+
+    // Настоящий IP клиента за прокси (иначе лимиты будут общими на всех). Должно идти первым
+    app.UseTrustedProxy();
 
     // Одна строка в логе на каждый запрос (метод, адрес, код ответа, время)
     app.UseSerilogRequestLogging(options =>
@@ -205,6 +224,7 @@ try
 
     app.UseAuthentication();
     app.UseAuthorization();
+    app.UseRateLimiter();
 
     app.MapControllers();
 
@@ -237,11 +257,15 @@ try
 
         if (!db.Users.Any(u => u.Role == UserRole.Admin))
         {
+            if (!app.Environment.IsDevelopment())
+                DefaultSecrets.CheckAdminPassword(builder.Configuration["Admin:Password"]);
+
             var admin = new User
             {
                 Email = builder.Configuration["Admin:Email"]!.ToLowerInvariant(),
                 FullName = "Администратор",
-                Role = UserRole.Admin
+                Role = UserRole.Admin,
+                EmailConfirmed = true
             };
             admin.PasswordHash = hasher.HashPassword(admin, builder.Configuration["Admin:Password"]!);
             db.Users.Add(admin);

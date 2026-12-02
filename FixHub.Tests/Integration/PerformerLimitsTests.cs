@@ -1,4 +1,4 @@
-using System.Net;
+﻿using System.Net;
 using FixHub.Api.DTOs;
 using Xunit;
 
@@ -34,7 +34,7 @@ public class PerformerLimitsTests : IntegrationTestBase
         Assert.False(before.IsVerified);
         Assert.Equal(3, before.Limits.MaxServices);
         Assert.Equal(5, before.Limits.MaxPortfolioItems);
-        Assert.False(before.Limits.CanSendOffers);
+        Assert.Equal(3, before.Limits.MaxOffersPerDay);
 
         await VerifyPerformerAsync(performerId);
 
@@ -42,7 +42,7 @@ public class PerformerLimitsTests : IntegrationTestBase
             .ReadAsync<VerificationStatusDto>();
         Assert.Null(after.Limits.MaxServices);
         Assert.Equal(30, after.Limits.MaxPortfolioItems);
-        Assert.True(after.Limits.CanSendOffers);
+        Assert.Null(after.Limits.MaxOffersPerDay);
     }
 
     [Fact]
@@ -84,28 +84,39 @@ public class PerformerLimitsTests : IntegrationTestBase
         Assert.Equal(HttpStatusCode.OK, (await AddPortfolioAsync(performer)).StatusCode);
     }
 
+    private async Task<int> CreateRequestAsync(string client, int categoryId) =>
+        (await (await Client.CallAsync(HttpMethod.Post, "/api/requests", new
+        {
+            categoryId, title = "Уборка", description = "После ремонта", address = "Минск",
+            contactName = "К", contactPhone = "+375291234567"
+        }, client)).ReadAsync<RequestDto>()).Id;
+
+    private Task<HttpResponseMessage> SendOfferAsync(string performer, int requestId, int serviceId) =>
+        Client.CallAsync(HttpMethod.Put, $"/api/performer/requests/{requestId}/offer",
+            new { serviceId, price = 50 }, performer);
+
     [Fact]
-    public async Task Unverified_performer_cannot_send_offers_but_can_still_work_with_orders()
+    public async Task Unverified_performer_has_daily_offers_limit_and_verified_has_none()
     {
         var categoryId = await CreateCategoryAsync();
         var (performer, performerId) = await RegisterAsync("Performer");
         var service = await CreateServiceAsync(performer, categoryId);
         var (client, _) = await RegisterAsync("Client");
 
-        var request = await (await Client.CallAsync(HttpMethod.Post, "/api/requests", new
-        {
-            categoryId, title = "Уборка", description = "После ремонта", address = "Минск",
-            contactName = "К", contactPhone = "+375291234567"
-        }, client)).ReadAsync<RequestDto>();
+        var ids = new List<int>();
+        for (var i = 0; i < 4; i++)
+            ids.Add(await CreateRequestAsync(client, categoryId));
 
-        var denied = await Client.CallAsync(HttpMethod.Put, $"/api/performer/requests/{request.Id}/offer",
-            new { serviceId = service.Id, price = 50 }, performer);
-        Assert.Equal(HttpStatusCode.Forbidden, denied.StatusCode);
+        for (var i = 0; i < 3; i++)
+            Assert.Equal(HttpStatusCode.OK, (await SendOfferAsync(performer, ids[i], service.Id)).StatusCode);
+
+        // четвёртое новое предложение за сутки не проходит
+        Assert.Equal(HttpStatusCode.Forbidden, (await SendOfferAsync(performer, ids[3], service.Id)).StatusCode);
+
+        // правка уже отправленного предложения лимит не тратит
+        Assert.Equal(HttpStatusCode.OK, (await SendOfferAsync(performer, ids[0], service.Id)).StatusCode);
 
         await VerifyPerformerAsync(performerId);
-
-        var allowed = await Client.CallAsync(HttpMethod.Put, $"/api/performer/requests/{request.Id}/offer",
-            new { serviceId = service.Id, price = 50 }, performer);
-        Assert.Equal(HttpStatusCode.OK, allowed.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await SendOfferAsync(performer, ids[3], service.Id)).StatusCode);
     }
 }

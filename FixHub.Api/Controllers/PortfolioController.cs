@@ -1,3 +1,4 @@
+﻿using FixHub.Api.Common;
 using FixHub.Api.Data;
 using FixHub.Api.DTOs;
 using FixHub.Api.Models;
@@ -43,6 +44,8 @@ public class PortfolioController : ControllerBase
     }
 
     [HttpPost]
+    [RequireConfirmedEmail]
+    [RequirePerformerStage]
     public async Task<ActionResult<PortfolioItemDto>> Create(PortfolioItemRequest request)
     {
         var userId = CurrentUserId;
@@ -79,6 +82,7 @@ public class PortfolioController : ControllerBase
     }
 
     [HttpPut("{id:int}")]
+    [RequirePerformerStage]
     public async Task<ActionResult<PortfolioItemDto>> Update(int id, PortfolioItemRequest request)
     {
         var error = Validate(request);

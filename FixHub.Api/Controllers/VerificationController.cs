@@ -4,6 +4,8 @@ using FixHub.Api.Models;
 using FixHub.Api.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using FixHub.Api.Common;
+using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
 
 namespace FixHub.Api.Controllers;
@@ -51,7 +53,7 @@ public class VerificationController : ControllerBase
             {
                 MaxServices = limits.MaxServices == int.MaxValue ? null : limits.MaxServices,
                 MaxPortfolioItems = limits.MaxPortfolioItems,
-                CanSendOffers = limits.CanSendOffers
+                MaxOffersPerDay = limits.MaxOffersPerDay == int.MaxValue ? null : limits.MaxOffersPerDay
             }
         });
     }
@@ -59,6 +61,7 @@ public class VerificationController : ControllerBase
     [Authorize(Roles = "Performer")]
     [HttpPost("performer/verification/documents")]
     [RequestSizeLimit(MaxBytes + 1024 * 1024)]
+    [EnableRateLimiting(RateLimits.Upload)]
     public async Task<ActionResult<VerificationDocumentDto>> Upload(IFormFile file, [FromForm] string? kind)
     {
         var userId = CurrentUserId;

@@ -76,6 +76,7 @@ public class OrdersController : ControllerBase
 
     [Authorize(Roles = "Client")]
     [HttpPost]
+    [RequireConfirmedEmail]
     public async Task<ActionResult<List<OrderDto>>> Checkout(CheckoutRequest request)
     {
         var userId = CurrentUserId;
@@ -173,6 +174,7 @@ public class OrdersController : ControllerBase
     // Корзина клиента при этом не трогается.
     [Authorize(Roles = "Client")]
     [HttpPost("quick")]
+    [RequireConfirmedEmail]
     public async Task<ActionResult<OrderDto>> QuickOrder(QuickOrderRequest request)
     {
         var userId = CurrentUserId;
@@ -463,21 +465,25 @@ public class OrdersController : ControllerBase
 
     [Authorize(Roles = "Performer")]
     [HttpPost("{id:int}/confirm")]
+    [RequirePerformerStage]
     public Task<ActionResult<OrderDto>> Confirm(int id) =>
         ChangeStatus(id, OrderStatus.Confirmed, OrderActor.Performer);
 
     [Authorize(Roles = "Performer")]
     [HttpPost("{id:int}/reject")]
+    [RequirePerformerStage]
     public Task<ActionResult<OrderDto>> Reject(int id, CancelOrderRequest request) =>
         ChangeStatus(id, OrderStatus.Cancelled, OrderActor.Performer, request.Reason);
 
     [Authorize(Roles = "Performer")]
     [HttpPost("{id:int}/start")]
+    [RequirePerformerStage]
     public Task<ActionResult<OrderDto>> Start(int id) =>
         ChangeStatus(id, OrderStatus.InProgress, OrderActor.Performer);
 
     [Authorize(Roles = "Performer")]
     [HttpPost("{id:int}/complete")]
+    [RequirePerformerStage]
     public Task<ActionResult<OrderDto>> Complete(int id) =>
         ChangeStatus(id, OrderStatus.Completed, OrderActor.Performer);
 

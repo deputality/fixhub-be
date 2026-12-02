@@ -23,8 +23,8 @@ services:
       db:
         condition: service_healthy
     environment:
-      # Development нужен, чтобы работал Swagger
-      ASPNETCORE_ENVIRONMENT: Development
+      # Development нужен, чтобы работал Swagger. На сервере: Production и свои JWT_KEY и ADMIN_PASSWORD
+      ASPNETCORE_ENVIRONMENT: ${ASPNETCORE_ENVIRONMENT:-Development}
       Database__MigrateOnStartup: "true"
       ConnectionStrings__Default: "Host=db;Port=5432;Database=fixhub;Username=fixhub;Password=${POSTGRES_PASSWORD:-fixhub123}"
       Google__ClientId: ${GOOGLE_CLIENT_ID:-}
@@ -32,6 +32,8 @@ services:
       Admin__Password: ${ADMIN_PASSWORD:-Admin12345}
       # адрес фронтенда для ссылок в письмах (сброс пароля, уведомления)
       App__BaseUrl: ${APP_BASE_URL:-http://localhost:5173}
+      # за прокси (Nginx) укажите его сеть, например 172.16.0.0/12, чтобы лимиты считались по IP клиентов
+      Proxy__TrustedNetwork: ${TRUSTED_PROXY_NETWORK:-}
       # почта для писем: пока SMTP_HOST пустой, письма только пишутся в лог контейнера
       Smtp__Host: ${SMTP_HOST:-}
       Smtp__Port: ${SMTP_PORT:-587}

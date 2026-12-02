@@ -45,7 +45,10 @@ public class AppDbContext : DbContext
             e.Property(x => x.AvatarUrl).HasMaxLength(300);
             e.Property(x => x.Role).HasConversion<string>().HasMaxLength(20);
 
+            e.Property(x => x.EmailConfirmationTokenHash).HasMaxLength(64);
+
             e.HasIndex(x => x.Email).IsUnique();
+            e.HasIndex(x => x.EmailConfirmationTokenHash);
         });
 
         b.Entity<Category>(e =>

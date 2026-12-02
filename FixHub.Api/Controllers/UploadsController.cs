@@ -1,5 +1,7 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using FixHub.Api.Common;
+using Microsoft.AspNetCore.RateLimiting;
 
 namespace FixHub.Api.Controllers;
 
@@ -23,6 +25,7 @@ public class UploadsController : ControllerBase
     // Загрузка фото услуги: только JPG и PNG до 5 МБ. Возвращает адрес, который кладём в PhotoUrl услуги
     [HttpPost]
     [RequestSizeLimit(MaxBytes + 1024 * 1024)]
+    [EnableRateLimiting(RateLimits.Upload)]
     public async Task<ActionResult<UploadResultDto>> Upload(IFormFile file)
     {
         if (file == null || file.Length == 0)
