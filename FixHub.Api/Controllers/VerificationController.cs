@@ -24,12 +24,14 @@ public class VerificationController : ControllerBase
     private readonly AppDbContext _db;
     private readonly IWebHostEnvironment _env;
     private readonly ILogger<VerificationController> _logger;
+    private readonly IRealtimeNotifier _realtime;
 
-    public VerificationController(AppDbContext db, IWebHostEnvironment env, ILogger<VerificationController> logger)
+    public VerificationController(AppDbContext db, IWebHostEnvironment env, ILogger<VerificationController> logger, IRealtimeNotifier realtime)
     {
         _db = db;
         _env = env;
         _logger = logger;
+        _realtime = realtime;
     }
 
     private int CurrentUserId => int.Parse(User.FindFirst("sub")!.Value);
@@ -120,6 +122,9 @@ public class VerificationController : ControllerBase
         _db.VerificationDocuments.Add(document);
         await _db.SaveChangesAsync();
 
+        // администратор сразу видит, что у мастера новый документ на проверку
+        await _realtime.AdminChangedAsync();
+
         _logger.LogInformation("Мастер {UserId} загрузил документ {DocumentId} для проверки", userId, document.Id);
         return Ok(ToDto(document));
     }
@@ -135,6 +140,7 @@ public class VerificationController : ControllerBase
 
         _db.VerificationDocuments.Remove(document);
         await _db.SaveChangesAsync();
+        await _realtime.AdminChangedAsync();
 
         var path = Path.Combine(Directory_, document.StoredName);
         if (System.IO.File.Exists(path))

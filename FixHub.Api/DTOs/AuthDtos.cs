@@ -1,11 +1,13 @@
 ﻿using System.ComponentModel.DataAnnotations;
+using FixHub.Api.Common;
 using FixHub.Api.Models;
 
 namespace FixHub.Api.DTOs;
 
 public class RegisterRequest
 {
-    [Required, EmailAddress, MaxLength(256)]
+    // для новых аккаунтов адрес проверяется строже, чем [EmailAddress]: только латиница
+    [Required, StrictEmail, MaxLength(256)]
     public string Email { get; set; } = null!;
 
     [Required, MinLength(8), MaxLength(100)]
@@ -55,6 +57,13 @@ public class ResetPasswordRequest
     public string NewPassword { get; set; } = null!;
 }
 
+public class ConfirmEmailRequest
+{
+    // токен из ссылки в письме
+    [Required, MaxLength(200)]
+    public string Token { get; set; } = null!;
+}
+
 public class UserDto
 {
     public int Id { get; set; }
@@ -62,6 +71,7 @@ public class UserDto
     public string FullName { get; set; } = null!;
     public string? Phone { get; set; }
     public string Role { get; set; } = null!;
+    public bool EmailConfirmed { get; set; }
 }
 
 public class AuthResponse

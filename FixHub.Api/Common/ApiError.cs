@@ -8,6 +8,10 @@ public class ApiError
     public string Error { get; set; } = null!;
     public string? TraceId { get; set; }
 
+    // Машинный код для случаев, когда фронту нужно отреагировать особо (например, email_not_confirmed)
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Code { get; set; }
+
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public IDictionary<string, string[]>? Details { get; set; }
 }

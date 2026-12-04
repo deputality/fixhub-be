@@ -168,6 +168,7 @@ try
     builder.Services.AddSingleton<IEmailSender, SmtpEmailSender>();
     builder.Services.AddSingleton<ILoginThrottle, LoginThrottle>();
     builder.Services.AddHostedService<EmailNotificationWorker>();
+    builder.Services.AddHostedService<UserCleanupWorker>();
 
     var app = builder.Build();
 

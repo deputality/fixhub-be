@@ -17,16 +17,18 @@ public class AdminUsersController : ControllerBase
     private readonly ILogger<AdminUsersController> _logger;
     private readonly INotificationService _notifications;
     private readonly IAuditService _audit;
+    private readonly IRealtimeNotifier _realtime;
 
     private int AdminId => int.Parse(User.FindFirst("sub")!.Value);
 
     public AdminUsersController(AppDbContext db, ILogger<AdminUsersController> logger,
-        INotificationService notifications, IAuditService audit)
+        INotificationService notifications, IAuditService audit, IRealtimeNotifier realtime)
     {
         _db = db;
         _logger = logger;
         _notifications = notifications;
         _audit = audit;
+        _realtime = realtime;
     }
 
     [HttpGet]
@@ -135,6 +137,10 @@ public class AdminUsersController : ControllerBase
 
             _audit.Add(AdminId, verified ? "user.verify" : "user.unverify", "User", user.Id, user.FullName);
             await _db.SaveChangesAsync();
+
+            // колокольчик мастера обновится сразу, без перезагрузки страницы
+            if (verified)
+                await _realtime.NotificationsChangedAsync(user.Id);
 
             _logger.LogWarning("Администратор {AdminId} {Action} исполнителя {UserId}",
                 User.FindFirst("sub")?.Value,

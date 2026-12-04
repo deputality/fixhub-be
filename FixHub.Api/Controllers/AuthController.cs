@@ -68,7 +68,9 @@ public class AuthController : ControllerBase
             Phone = request.Phone?.Trim(),
             Role = request.Role,
             // если требование отключено в настройках, считаем почту подтверждённой сразу
-            EmailConfirmed = !_confirmation.Required
+            EmailConfirmed = !_confirmation.Required,
+            RegistrationIp = HttpContext.Connection.RemoteIpAddress?.ToString(),
+            EmailLooksFake = SuspiciousEmail.LooksFake(email)
         };
         user.PasswordHash = _hasher.HashPassword(user, request.Password);
 
@@ -162,7 +164,8 @@ public class AuthController : ControllerBase
                 FullName = name.Length > 200 ? name[..200] : name,
                 Role = role,
                 // Google уже проверил, что адрес принадлежит человеку
-                EmailConfirmed = true
+                EmailConfirmed = true,
+                RegistrationIp = HttpContext.Connection.RemoteIpAddress?.ToString()
             };
             // пароль не используется: ставим случайный, чтобы по нему нельзя было войти
             user.PasswordHash = _hasher.HashPassword(user, Guid.NewGuid().ToString("N") + Guid.NewGuid().ToString("N"));

@@ -116,6 +116,7 @@ public class ReviewsController : ControllerBase
             reviewId: review.Id);
         await _db.SaveChangesAsync();
         await _realtime.NotificationsChangedAsync(item.PerformerId);
+        await _realtime.AdminChangedAsync();
 
         _logger.LogInformation(
             "Клиент {ClientId} оставил отзыв {ReviewId} на услугу {ServiceId}, оценка {Rating}",

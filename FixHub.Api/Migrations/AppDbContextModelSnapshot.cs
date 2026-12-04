@@ -915,11 +915,24 @@ namespace FixHub.Api.Migrations
                         .HasMaxLength(2000)
                         .HasColumnType("character varying(2000)");
 
+                    b.Property<bool>("BlockedBeforeDelete")
+                        .HasColumnType("boolean");
+
                     b.Property<string>("City")
                         .HasMaxLength(100)
                         .HasColumnType("character varying(100)");
 
                     b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime?>("DeletedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("DeleteReason")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<DateTime?>("DocsReminderSentAt")
                         .HasColumnType("timestamp with time zone");
 
                     b.Property<DateTime?>("EmailConfirmationSentAt")
@@ -930,6 +943,9 @@ namespace FixHub.Api.Migrations
                         .HasColumnType("character varying(64)");
 
                     b.Property<bool>("EmailConfirmed")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("EmailLooksFake")
                         .HasColumnType("boolean");
 
                     b.Property<bool>("EmailNotifications")
@@ -951,6 +967,9 @@ namespace FixHub.Api.Migrations
                     b.Property<bool>("IsBlocked")
                         .HasColumnType("boolean");
 
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("boolean");
+
                     b.Property<bool>("IsVerified")
                         .HasColumnType("boolean");
 
@@ -968,6 +987,10 @@ namespace FixHub.Api.Migrations
                         .HasMaxLength(30)
                         .HasColumnType("character varying(30)");
 
+                    b.Property<string>("RegistrationIp")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
                     b.Property<string>("Role")
                         .IsRequired()
                         .HasMaxLength(20)
@@ -983,6 +1006,9 @@ namespace FixHub.Api.Migrations
 
                     b.Property<int>("TokenVersion")
                         .HasColumnType("integer");
+
+                    b.Property<DateTime?>("VerificationRejectedAt")
+                        .HasColumnType("timestamp with time zone");
 
                     b.HasKey("Id");
 

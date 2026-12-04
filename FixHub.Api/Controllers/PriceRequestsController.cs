@@ -128,6 +128,8 @@ public class PriceRequestsController : ControllerBase
         _logger.LogInformation("Клиент {ClientId} создал заявку {RequestId} в категории {CategoryId}",
             userId, entity.Id, category.Id);
 
+        await NotifyPerformersAsync(category.Id);
+
         var dto = await _db.PriceRequests.AsNoTracking()
             .Where(r => r.Id == entity.Id)
             .Select(ToDto(true))
@@ -219,12 +221,38 @@ public class PriceRequestsController : ControllerBase
         await _db.SaveChangesAsync();
         await tx.CommitAsync();
 
+        await NotifyPerformersAsync(request.CategoryId);
+
         var dto = await _db.PriceRequests.AsNoTracking()
             .Where(r => r.Id == id)
             .Select(ToDto(true))
             .FirstAsync();
 
         return Ok(dto);
+    }
+
+    // Мастерам, у которых есть услуга в этой категории, ленту заявок нужно обновить: заявка появилась или пропала.
+    // Вызывать после сохранения; сбой рассылки не должен ломать ответ клиенту
+    // extra: мастера, которых это касается независимо от категории (например, те, кто уже сделал предложение)
+    private async Task NotifyPerformersAsync(int categoryId, IEnumerable<int>? extra = null)
+    {
+        try
+        {
+            var inCategory = await _db.Services.AsNoTracking()
+                .Where(s => s.CategoryId == categoryId)
+                .Select(s => s.PerformerId)
+                .Distinct()
+                .ToListAsync();
+
+            var performerIds = inCategory.Concat(extra ?? Array.Empty<int>()).Distinct().ToArray();
+
+            if (performerIds.Length > 0)
+                await _realtime.RequestsChangedAsync(performerIds);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Не удалось обновить ленту заявок мастерам категории {CategoryId}", categoryId);
+        }
     }
 
     // Выбор предложения: создаётся обычный заказ у этого мастера по предложенной цене
@@ -299,6 +327,9 @@ public class PriceRequestsController : ControllerBase
         await tx.CommitAsync();
 
         await _realtime.OrderChangedAsync(order.Id, offer.PerformerId, userId);
+
+        // заявка закрыта: у мастеров категории она пропадает из ленты, у остальных претендентов меняется статус предложения
+        await NotifyPerformersAsync(request.CategoryId, request.Offers.Select(o => o.PerformerId));
 
         _logger.LogInformation("Клиент {ClientId} выбрал предложение {OfferId} по заявке {RequestId}, заказ {OrderId}",
             userId, offer.Id, request.Id, order.Id);
@@ -446,6 +477,9 @@ public class PriceRequestsController : ControllerBase
             return Conflict(new { error = "Предложение уже отправлено, обновите страницу" });
         }
 
+        // у клиента сразу обновятся список заявок и предложения по заявке
+        await _realtime.RequestsChangedAsync(request.ClientId);
+
         if (notify)
         {
             _notifications.Add(
@@ -483,6 +517,12 @@ public class PriceRequestsController : ControllerBase
 
         offer.Status = OfferStatus.Withdrawn;
         await _db.SaveChangesAsync();
+
+        var clientId = await _db.PriceRequests.AsNoTracking()
+            .Where(r => r.Id == id)
+            .Select(r => r.ClientId)
+            .FirstAsync();
+        await _realtime.RequestsChangedAsync(clientId);
 
         return NoContent();
     }

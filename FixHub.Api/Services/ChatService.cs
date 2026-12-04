@@ -189,6 +189,8 @@ public class ChatService : IChatService
         return new ChatSendResultDto { Ok = true, Status = 200, Message = dto };
     }
 
+    private static string Preview(string text) => text.Length > 90 ? text[..90] + "…" : text;
+
     // Рассылка новых данных. Сообщение уже сохранено, поэтому сбой рассылки (например, оборвалась связь)
     // не должен ломать отправку: собеседник всё равно увидит сообщение при следующей загрузке чата
     private async Task PublishAsync(OrderMessageDto message, int recipientId, bool newNotification)
@@ -200,7 +202,14 @@ public class ChatService : IChatService
             var unread = await _db.OrderMessages.CountAsync(m =>
                 m.OrderId == message.OrderId && m.SenderId != recipientId && m.ReadAt == null);
             await _hub.Clients.Group(ChatHub.UserGroup(recipientId))
-                .SendAsync("UnreadChanged", new { orderId = message.OrderId, count = unread });
+                .SendAsync("UnreadChanged", new
+                {
+                    orderId = message.OrderId,
+                    count = unread,
+                    // для всплывающего уведомления «Имя: начало сообщения», если чат у получателя не открыт
+                    senderName = message.SenderName,
+                    preview = Preview(message.Text)
+                });
 
             if (newNotification)
                 await _hub.Clients.Group(ChatHub.UserGroup(recipientId)).SendAsync("NotificationsChanged");

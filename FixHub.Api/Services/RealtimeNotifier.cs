@@ -13,6 +13,12 @@ public interface IRealtimeNotifier
 
     // Появилось новое уведомление (например, предложение по заявке или отзыв)
     Task NotificationsChangedAsync(params int[] userIds);
+
+    // В ленте заявок мастера что-то изменилось (новая заявка или заявку отменили): список заявок обновится сам
+    Task RequestsChangedAsync(params int[] userIds);
+
+    // Администраторам: появилась жалоба, документ на проверку или новый отзыв, список обновится сам
+    Task AdminChangedAsync();
 }
 
 public class RealtimeNotifier : IRealtimeNotifier
@@ -39,6 +45,24 @@ public class RealtimeNotifier : IRealtimeNotifier
     {
         foreach (var userId in userIds.Distinct())
             await SendAsync(userId, "NotificationsChanged");
+    }
+
+    public async Task RequestsChangedAsync(params int[] userIds)
+    {
+        foreach (var userId in userIds.Distinct())
+            await SendAsync(userId, "RequestsChanged");
+    }
+
+    public async Task AdminChangedAsync()
+    {
+        try
+        {
+            await _hub.Clients.Group(ChatHub.AdminGroup).SendAsync("AdminChanged");
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Не удалось отправить AdminChanged администраторам");
+        }
     }
 
     // Заказ уже сохранён: сбой доставки не должен превращаться в ошибку для того, кто его оформил

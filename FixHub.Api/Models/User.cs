@@ -29,6 +29,27 @@ public class User
     // Пока не подтверждена, человек может смотреть каталог, но не делает заказы и не публикует услуги
     public bool EmailConfirmed { get; set; }
 
+
+    // «Мягкое» удаление администратором: строка остаётся, вход закрыт (IsBlocked = true),
+    // а BlockedBeforeDelete помнит, был ли человек заблокирован до удаления, чтобы вернуть всё как было
+    public bool IsDeleted { get; set; }
+    public DateTime? DeletedAt { get; set; }
+    public string? DeleteReason { get; set; }
+    public bool BlockedBeforeDelete { get; set; }
+
+
+    // Откуда зарегистрировался: нужно, чтобы замечать десятки аккаунтов с одного адреса
+    public string? RegistrationIp { get; set; }
+
+    // Адрес почты похож на случайный набор символов (считается при регистрации)
+    public bool EmailLooksFake { get; set; }
+
+    // Администратор отклонил проверку (причина ушла мастеру уведомлением). Новая загрузка документа сбрасывает отметку
+    public DateTime? VerificationRejectedAt { get; set; }
+
+    // Когда мастеру напомнили загрузить документы (одно напоминание)
+    public DateTime? DocsReminderSentAt { get; set; }
+
     // В базе лежит только хэш токена из письма; SentAt нужен для срока жизни ссылки и паузы между письмами
     public string? EmailConfirmationTokenHash { get; set; }
     public DateTime? EmailConfirmationSentAt { get; set; }
