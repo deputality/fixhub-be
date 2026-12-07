@@ -158,6 +158,61 @@ public class AdminDeleteUserRequest
     public string Reason { get; set; } = null!;
 }
 
+// Причина для удаления контента администратором (отзыв, ответ мастера, сообщение, жалоба)
+public class AdminRequiredReasonRequest
+{
+    [Required, MinLength(3), MaxLength(500)]
+    public string Reason { get; set; } = null!;
+}
+
+// Сообщение чата в админке
+public class AdminMessageDto
+{
+    public int Id { get; set; }
+    public int OrderId { get; set; }
+    public int SenderId { get; set; }
+    public string SenderName { get; set; } = null!;
+    public string SenderRole { get; set; } = null!;
+    public string Text { get; set; } = null!;
+    public DateTime CreatedAt { get; set; }
+}
+
+// Строка списка чатов: одна на заказ
+public class AdminChatDto
+{
+    public int OrderId { get; set; }
+    public int ClientId { get; set; }
+    public string ClientName { get; set; } = null!;
+    public int PerformerId { get; set; }
+    public string PerformerName { get; set; } = null!;
+    public int MessagesCount { get; set; }
+    public string LastMessageText { get; set; } = "";
+    public DateTime LastMessageAt { get; set; }
+}
+
+// Открытый чат: участники и вся переписка по порядку
+public class AdminChatDetailDto
+{
+    public int OrderId { get; set; }
+    public int ClientId { get; set; }
+    public string ClientName { get; set; } = null!;
+    public int PerformerId { get; set; }
+    public string PerformerName { get; set; } = null!;
+    public List<AdminMessageDto> Messages { get; set; } = new();
+}
+
+public class AdminChatQuery
+{
+    [MaxLength(100)]
+    public string? Search { get; set; }
+
+    [Range(1, int.MaxValue)]
+    public int Page { get; set; } = 1;
+
+    [Range(1, 100)]
+    public int PageSize { get; set; } = 20;
+}
+
 // Публичная страница мастера: без email и телефона
 public class PerformerPublicDto
 {

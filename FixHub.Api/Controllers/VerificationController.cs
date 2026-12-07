@@ -120,6 +120,11 @@ public class VerificationController : ControllerBase
             SizeBytes = file.Length
         };
         _db.VerificationDocuments.Add(document);
+
+        // новая загрузка возвращает мастера в очередь на проверку
+        var owner = await _db.Users.FindAsync(userId);
+        if (owner != null) owner.VerificationRejectedAt = null;
+
         await _db.SaveChangesAsync();
 
         // администратор сразу видит, что у мастера новый документ на проверку
