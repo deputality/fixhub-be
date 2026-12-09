@@ -17,10 +17,12 @@ public class CartController : ControllerBase
     private const int MaxQuantity = 100;
 
     private readonly AppDbContext _db;
+    private readonly PerformerAccessService _access;
 
-    public CartController(AppDbContext db)
+    public CartController(AppDbContext db, PerformerAccessService access)
     {
         _db = db;
+        _access = access;
     }
 
     private int CurrentUserId => int.Parse(User.FindFirst("sub")!.Value);
@@ -41,25 +43,29 @@ public class CartController : ControllerBase
             return BadRequest(new { error = dateError });
 
         var service = await _db.Services
-            .Include(s => s.Performer)
             .FirstOrDefaultAsync(s => s.Id == request.ServiceId);
 
         if (service == null)
             return NotFound(new { error = "Услуга не найдена" });
 
-        if (!service.IsActive || service.Performer.IsBlocked)
+        // то же правило доступности, что в каталоге и при оформлении заказа
+        if (!(await _access.VisibleServiceIdsAsync(new[] { service.Id })).Contains(service.Id))
             return BadRequest(new { error = "Эта услуга недоступна для заказа" });
+
+        var item = await _db.CartItems
+            .FirstOrDefaultAsync(c => c.ClientId == userId && c.ServiceId == service.Id);
+
+        // повторное добавление увеличивает количество, а для почасовой услуги и число занятых часов
+        var totalQuantity = (item?.Quantity ?? 0) + request.Quantity;
 
         var desiredTime = TimeFormat.Parse(request.DesiredTime);
         var slotError = await ScheduleRules.ValidateAsync(
-            _db, service.PerformerId, service.Title, request.DesiredDate, desiredTime, required: false);
+            _db, service.PerformerId, service.Title, request.DesiredDate, desiredTime, required: false,
+            ScheduleRules.SlotsFor(service.Unit, totalQuantity));
         if (slotError != null)
             return BadRequest(new { error = slotError });
         if (!await ScheduleRules.HasScheduleAsync(_db, service.PerformerId))
             desiredTime = null;
-
-        var item = await _db.CartItems
-            .FirstOrDefaultAsync(c => c.ClientId == userId && c.ServiceId == service.Id);
 
         if (item == null)
         {
@@ -119,7 +125,8 @@ public class CartController : ControllerBase
 
         var desiredTime = TimeFormat.Parse(request.DesiredTime);
         var slotError = await ScheduleRules.ValidateAsync(
-            _db, item.Service.PerformerId, item.Service.Title, request.DesiredDate, desiredTime, required: false);
+            _db, item.Service.PerformerId, item.Service.Title, request.DesiredDate, desiredTime, required: false,
+            ScheduleRules.SlotsFor(item.Service.Unit, request.Quantity));
         if (slotError != null)
             return BadRequest(new { error = slotError });
         if (!await ScheduleRules.HasScheduleAsync(_db, item.Service.PerformerId))
@@ -189,9 +196,21 @@ public class CartController : ControllerBase
                 DesiredDate = c.DesiredDate,
                 DesiredTimeValue = c.DesiredTime,
                 Comment = c.Comment,
-                IsAvailable = c.Service.IsActive && !c.Service.Performer.IsBlocked
+                CategoryId = c.Service.CategoryId,
+                Rating = _db.Reviews
+                    .Where(r => r.ServiceId == c.ServiceId && !r.IsHidden)
+                    .Average(r => (decimal?)r.Rating),
+                ReviewCount = _db.Reviews.Count(r => r.ServiceId == c.ServiceId && !r.IsHidden)
             })
             .ToListAsync();
+
+        // доступность считается тем же правилом, что в каталоге
+        var visible = await _access.VisibleServiceIdsAsync(items.Select(i => i.ServiceId));
+        foreach (var item in items)
+        {
+            item.IsAvailable = visible.Contains(item.ServiceId);
+            item.Rating = ReviewProjection.Round(item.Rating);
+        }
 
         return new CartDto
         {

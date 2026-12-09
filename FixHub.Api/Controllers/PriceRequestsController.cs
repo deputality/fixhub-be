@@ -19,15 +19,17 @@ public class PriceRequestsController : ControllerBase
     private readonly ILogger<PriceRequestsController> _logger;
     private readonly INotificationService _notifications;
     private readonly IRealtimeNotifier _realtime;
+    private readonly PerformerAccessService _access;
 
     public PriceRequestsController(
         AppDbContext db, ILogger<PriceRequestsController> logger, INotificationService notifications,
-        IRealtimeNotifier realtime)
+        IRealtimeNotifier realtime, PerformerAccessService access)
     {
         _db = db;
         _logger = logger;
         _notifications = notifications;
         _realtime = realtime;
+        _access = access;
     }
 
     private int CurrentUserId => int.Parse(User.FindFirst("sub")!.Value);
@@ -278,12 +280,16 @@ public class PriceRequestsController : ControllerBase
         if (request.Status != RequestStatus.Open || offer.Status != OfferStatus.Pending)
             return Conflict(new { error = "Это предложение уже нельзя выбрать" });
 
-        var service = await _db.Services
-            .Include(s => s.Performer)
-            .FirstAsync(s => s.Id == offer.ServiceId);
+        var service = await _db.Services.FirstAsync(s => s.Id == offer.ServiceId);
 
-        if (!service.IsActive || service.Performer.IsBlocked)
+        // то же правило доступности, что в каталоге, корзине и при оформлении заказа
+        if (!(await _access.VisibleServiceIdsAsync(new[] { service.Id })).Contains(service.Id))
             return BadRequest(new { error = "Услуга мастера больше недоступна, выберите другое предложение" });
+
+        // время в заявке не указывается, но день должен быть рабочим для мастера
+        var dayError = await ScheduleRules.ValidateDayAsync(_db, offer.PerformerId, service.Title, request.DesiredDate);
+        if (dayError != null)
+            return BadRequest(new { error = dayError });
 
         var now = DateTime.UtcNow;
 
@@ -422,6 +428,10 @@ public class PriceRequestsController : ControllerBase
 
         if (service == null || !service.IsActive)
             return BadRequest(new { error = "Выберите свою активную услугу" });
+
+        // предложение должно быть из той категории, в которой клиент создал заявку
+        if (service.CategoryId != request.CategoryId)
+            return BadRequest(new { error = "Выберите услугу из категории этой заявки" });
 
         var offer = await _db.PriceOffers
             .FirstOrDefaultAsync(o => o.RequestId == id && o.PerformerId == userId);

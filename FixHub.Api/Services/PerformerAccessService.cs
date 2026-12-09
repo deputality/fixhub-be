@@ -1,4 +1,6 @@
-﻿using FixHub.Api.Data;
+﻿using System.Linq.Expressions;
+using FixHub.Api.Data;
+using FixHub.Api.Models;
 using Microsoft.EntityFrameworkCore;
 
 namespace FixHub.Api.Services;
@@ -38,6 +40,23 @@ public class PerformerAccessService
     // Auth:RequirePerformerSetup = false: чек-лист не требуется, все непроверенные мастера сразу на ступени Limited
     // (удобно для разработки и тестов других разделов)
     public bool Required => _config.GetValue("Auth:RequirePerformerSetup", true);
+
+    // Какие услуги доступны клиенту сейчас (см. ServiceProjection.IsVisible)
+    public Expression<Func<Service, bool>> VisibleServices => ServiceProjection.IsVisible(_db, Required);
+
+    // Из переданных услуг оставляет те, что доступны клиенту
+    public async Task<HashSet<int>> VisibleServiceIdsAsync(IEnumerable<int> serviceIds)
+    {
+        var ids = serviceIds.Distinct().ToList();
+        var visible = await _db.Services
+            .AsNoTracking()
+            .Where(s => ids.Contains(s.Id))
+            .Where(VisibleServices)
+            .Select(s => s.Id)
+            .ToListAsync();
+
+        return visible.ToHashSet();
+    }
 
     public async Task<PerformerChecklist> GetChecklistAsync(int userId)
     {

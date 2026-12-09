@@ -26,7 +26,7 @@ public class AuditQuery
     [MaxLength(100)]
     public string? Search { get; set; }
 
-    [Range(1, int.MaxValue)]
+    [Range(1, 100000)]
     public int Page { get; set; } = 1;
 
     [Range(1, 100)]
@@ -85,7 +85,7 @@ public class ComplaintQuery
     [MaxLength(20)]
     public string? Status { get; set; }
 
-    [Range(1, int.MaxValue)]
+    [Range(1, 100000)]
     public int Page { get; set; } = 1;
 
     [Range(1, 100)]

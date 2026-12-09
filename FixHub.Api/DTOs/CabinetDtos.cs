@@ -132,7 +132,7 @@ public class AdminUserQuery
     // true / false: есть ли у пользователя загруженные документы
     public bool? HasDocuments { get; set; }
 
-    [Range(1, int.MaxValue)]
+    [Range(1, 100000)]
     public int Page { get; set; } = 1;
 
     [Range(1, 50)]
@@ -206,7 +206,7 @@ public class AdminChatQuery
     [MaxLength(100)]
     public string? Search { get; set; }
 
-    [Range(1, int.MaxValue)]
+    [Range(1, 100000)]
     public int Page { get; set; } = 1;
 
     [Range(1, 100)]

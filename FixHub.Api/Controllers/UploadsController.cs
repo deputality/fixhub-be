@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using FixHub.Api.Common;
+using FixHub.Api.Services;
 using Microsoft.AspNetCore.RateLimiting;
 
 namespace FixHub.Api.Controllers;
@@ -34,33 +35,36 @@ public class UploadsController : ControllerBase
         if (file.Length > MaxBytes)
             return BadRequest(new { error = "Файл больше 5 МБ" });
 
-        // Тип определяем по первым байтам файла, а не по имени и заголовку: их легко подделать
-        var header = new byte[8];
-        int read;
+        // файл небольшой (до 5 МБ): читаем целиком, чтобы проверить и очистить его перед сохранением
+        byte[] data;
         await using (var stream = file.OpenReadStream())
+        await using (var buffer = new MemoryStream((int)file.Length))
         {
-            read = await stream.ReadAsync(header.AsMemory());
+            await stream.CopyToAsync(buffer);
+            data = buffer.ToArray();
         }
 
+        // Тип определяем по первым байтам файла, а не по имени и заголовку: их легко подделать
         string? extension = null;
-        if (read >= 3 && header[0] == 0xFF && header[1] == 0xD8 && header[2] == 0xFF)
+        if (data.Length >= 3 && data[0] == 0xFF && data[1] == 0xD8 && data[2] == 0xFF)
             extension = ".jpg";
-        else if (read >= 8 && header.SequenceEqual(PngSignature))
+        else if (data.Length >= 8 && data.AsSpan(0, 8).SequenceEqual(PngSignature))
             extension = ".png";
 
         if (extension == null)
             return BadRequest(new { error = "Подходят только файлы JPG и PNG" });
+
+        // Убираем метаданные (координаты съёмки, модель телефона): фото отдаётся всем без входа
+        var clean = ImageSanitizer.Clean(data, extension);
+        if (clean == null)
+            return BadRequest(new { error = "Файл повреждён или не является изображением" });
 
         var directory = Path.Combine(_env.ContentRootPath, "uploads");
         Directory.CreateDirectory(directory);
 
         // Имя генерируем сами, чтобы исходное имя файла не попало на диск
         var fileName = $"{Guid.NewGuid():N}{extension}";
-
-        await using (var target = System.IO.File.Create(Path.Combine(directory, fileName)))
-        {
-            await file.CopyToAsync(target);
-        }
+        await System.IO.File.WriteAllBytesAsync(Path.Combine(directory, fileName), clean);
 
         return Ok(new UploadResultDto { Url = $"/uploads/{fileName}" });
     }

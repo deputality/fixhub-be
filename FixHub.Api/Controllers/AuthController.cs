@@ -27,6 +27,9 @@ public class AuthController : ControllerBase
     private readonly ILoginThrottle _throttle;
     private readonly EmailConfirmationService _confirmation;
 
+    // хеш-пустышка для выравнивания времени ответа при входе с несуществующим email
+    private static string? _dummyHash;
+
     public AuthController(
         AppDbContext db,
         IPasswordHasher<User> hasher,
@@ -75,7 +78,18 @@ public class AuthController : ControllerBase
         user.PasswordHash = _hasher.HashPassword(user, request.Password);
 
         _db.Users.Add(user);
-        await _db.SaveChangesAsync();
+        try
+        {
+            await _db.SaveChangesAsync();
+        }
+        catch (DbUpdateException)
+        {
+            // два запроса с одним email одновременно прошли проверку выше и упёрлись в уникальный индекс
+            _db.Entry(user).State = EntityState.Detached;
+            if (await _db.Users.AnyAsync(u => u.Email == email))
+                return Conflict(new { error = "Пользователь с таким email уже существует" });
+            throw;
+        }
 
         _logger.LogInformation("Зарегистрирован пользователь {UserId} с ролью {Role}", user.Id, user.Role);
 
@@ -87,6 +101,7 @@ public class AuthController : ControllerBase
     }
 
     [HttpPost("login")]
+    [EnableRateLimiting(RateLimits.Login)]
     public async Task<ActionResult<AuthResponse>> Login(LoginRequest request)
     {
         var email = request.Email.Trim().ToLowerInvariant();
@@ -106,6 +121,10 @@ public class AuthController : ControllerBase
 
         if (user == null)
         {
+            // проверяем пароль и для несуществующего адреса, чтобы по времени ответа тоже нельзя было узнать, есть ли такой email
+            _dummyHash ??= _hasher.HashPassword(new User(), "fixhub-dummy-password");
+            _hasher.VerifyHashedPassword(new User(), _dummyHash, request.Password);
+
             // считаем и несуществующие адреса: так по ответу не узнать, зарегистрирован ли email
             _throttle.RegisterFailure(email);
             _logger.LogWarning("Неудачная попытка входа: {Email}", email);
@@ -136,6 +155,7 @@ public class AuthController : ControllerBase
     // Вход и регистрация через Google: фронт присылает access token,
     // бэкенд проверяет его у Google и выдаёт обычный JWT FixHub
     [HttpPost("google")]
+    [EnableRateLimiting(RateLimits.Google)]
     public async Task<ActionResult<AuthResponse>> Google(GoogleLoginRequest request)
     {
         var clientId = _config["Google:ClientId"];
@@ -248,7 +268,7 @@ public class AuthController : ControllerBase
     // Шаг 1 восстановления пароля: отправляем ссылку на почту.
     // Ответ всегда одинаковый, чтобы по нему нельзя было узнать, зарегистрирован ли email.
     [HttpPost("forgot-password")]
-    [EnableRateLimiting(RateLimits.Mail)]
+    [EnableRateLimiting(RateLimits.ForgotPassword)]
     public async Task<IActionResult> ForgotPassword(ForgotPasswordRequest request)
     {
         const string answer = "Если такой email зарегистрирован, мы отправили на него ссылку для сброса пароля";
@@ -304,6 +324,7 @@ public class AuthController : ControllerBase
 
     // Шаг 2: по ссылке из письма задаём новый пароль
     [HttpPost("reset-password")]
+    [EnableRateLimiting(RateLimits.ResetPassword)]
     public async Task<IActionResult> ResetPassword(ResetPasswordRequest request)
     {
         var hash = HashToken(request.Token.Trim());
@@ -329,6 +350,7 @@ public class AuthController : ControllerBase
 
     // Ссылка из письма: подтверждает почту. Вход не нужен, чтобы ссылка работала в любом браузере
     [HttpPost("confirm-email")]
+    [EnableRateLimiting(RateLimits.ConfirmEmail)]
     public async Task<IActionResult> ConfirmEmail(ConfirmEmailRequest request)
     {
         if (!await _confirmation.ConfirmAsync(request.Token.Trim()))
@@ -340,7 +362,7 @@ public class AuthController : ControllerBase
     // Отправить письмо ещё раз (не чаще раза в минуту)
     [Authorize]
     [HttpPost("resend-confirmation")]
-    [EnableRateLimiting(RateLimits.Mail)]
+    [EnableRateLimiting(RateLimits.ResendConfirmation)]
     public async Task<IActionResult> ResendConfirmation()
     {
         var idClaim = User.FindFirst("sub")?.Value;

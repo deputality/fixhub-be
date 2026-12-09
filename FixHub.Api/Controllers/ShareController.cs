@@ -19,11 +19,13 @@ public class ShareController : ControllerBase
     private const int DescriptionLimit = 200;
 
     private readonly AppDbContext _db;
+    private readonly PerformerAccessService _access;
     private readonly string _siteUrl;
 
-    public ShareController(AppDbContext db, IConfiguration configuration)
+    public ShareController(AppDbContext db, PerformerAccessService access, IConfiguration configuration)
     {
         _db = db;
+        _access = access;
         _siteUrl = (configuration["App:BaseUrl"] ?? "http://localhost:5173").TrimEnd('/');
     }
 
@@ -32,7 +34,7 @@ public class ShareController : ControllerBase
     {
         var service = await _db.Services
             .AsNoTracking()
-            .Where(ServiceProjection.IsVisible)
+            .Where(_access.VisibleServices)
             .Where(s => s.Id == id)
             .Select(s => new
             {

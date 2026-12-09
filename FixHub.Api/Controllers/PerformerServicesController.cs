@@ -46,6 +46,9 @@ public class PerformerServicesController : ControllerBase
         if (!await _db.Categories.AnyAsync(c => c.Id == request.CategoryId))
             return BadRequest(new { error = "Категория не найдена" });
 
+        if (!string.IsNullOrWhiteSpace(request.PhotoUrl) && !UploadUrls.IsValid(request.PhotoUrl, 500))
+            return BadRequest(new { error = "Некорректный адрес фото" });
+
         var limitError = await CheckServicesLimitAsync(activeOnly: false);
         if (limitError != null)
             return StatusCode(StatusCodes.Status403Forbidden, new { error = limitError });
@@ -81,6 +84,9 @@ public class PerformerServicesController : ControllerBase
 
         if (!await _db.Categories.AnyAsync(c => c.Id == request.CategoryId))
             return BadRequest(new { error = "Категория не найдена" });
+
+        if (!string.IsNullOrWhiteSpace(request.PhotoUrl) && !UploadUrls.IsValid(request.PhotoUrl, 500))
+            return BadRequest(new { error = "Некорректный адрес фото" });
 
         service.CategoryId = request.CategoryId;
         service.Title = request.Title.Trim();

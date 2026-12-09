@@ -32,6 +32,9 @@ try
     builder.Services.AddDbContext<AppDbContext>(options =>
         options.UseNpgsql(builder.Configuration.GetConnectionString("Default")));
 
+    // Часовой пояс расписания мастеров: смещение от UTC в часах (по умолчанию +3, Минск)
+    ScheduleRules.UtcOffset = TimeSpan.FromHours(builder.Configuration.GetValue("Schedule:UtcOffsetHours", 3.0));
+
     // Контроллеры, единый формат ошибок и Swagger
     builder.Services.AddControllers(options => options.Filters.Add<ApiErrorResultFilter>())
         .AddJsonOptions(o =>
@@ -169,11 +172,18 @@ try
     builder.Services.AddSingleton<ILoginThrottle, LoginThrottle>();
     builder.Services.AddHostedService<EmailNotificationWorker>();
     builder.Services.AddHostedService<UserCleanupWorker>();
+    builder.Services.AddHostedService<UploadsCleanupWorker>();
 
     var app = builder.Build();
 
     // Настоящий IP клиента за прокси (иначе лимиты будут общими на всех). Должно идти первым
     app.UseTrustedProxy();
+
+    // HSTS: браузер запомнит, что сайт открывается только по HTTPS (отдаётся только на HTTPS-запросы)
+    if (!app.Environment.IsDevelopment())
+        app.UseHsts();
+
+    app.UseSecurityHeaders();
 
     // Одна строка в логе на каждый запрос (метод, адрес, код ответа, время)
     app.UseSerilogRequestLogging(options =>

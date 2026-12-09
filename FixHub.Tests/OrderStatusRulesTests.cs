@@ -15,6 +15,8 @@ public class OrderStatusRulesTests
     [InlineData(OrderStatus.New, OrderStatus.Cancelled, OrderActor.Client)]
     [InlineData(OrderStatus.New, OrderStatus.Confirmed, OrderActor.Performer)]
     [InlineData(OrderStatus.New, OrderStatus.Cancelled, OrderActor.Performer)]
+    [InlineData(OrderStatus.Confirmed, OrderStatus.Cancelled, OrderActor.Client)]
+    [InlineData(OrderStatus.Confirmed, OrderStatus.Cancelled, OrderActor.Performer)]
     [InlineData(OrderStatus.Confirmed, OrderStatus.InProgress, OrderActor.Performer)]
     [InlineData(OrderStatus.InProgress, OrderStatus.Completed, OrderActor.Performer)]
     public void Allowed_transitions_are_accepted(OrderStatus from, OrderStatus to, OrderActor actor)
@@ -23,10 +25,9 @@ public class OrderStatusRulesTests
     }
 
     [Theory]
-    [InlineData(OrderStatus.Confirmed)]
     [InlineData(OrderStatus.InProgress)]
     [InlineData(OrderStatus.Completed)]
-    public void Client_can_cancel_only_new_orders(OrderStatus from)
+    public void Client_cannot_cancel_after_work_started(OrderStatus from)
     {
         Assert.False(OrderStatusRules.CanTransition(from, OrderStatus.Cancelled, OrderActor.Client));
     }
@@ -53,6 +54,7 @@ public class OrderStatusRulesTests
     [Theory]
     [InlineData(OrderStatus.Confirmed, OrderStatus.New)]
     [InlineData(OrderStatus.InProgress, OrderStatus.Confirmed)]
+    [InlineData(OrderStatus.InProgress, OrderStatus.Cancelled)]
     [InlineData(OrderStatus.Completed, OrderStatus.InProgress)]
     public void Statuses_cannot_go_backwards(OrderStatus from, OrderStatus to)
     {
@@ -98,8 +100,19 @@ public class OrderStatusRulesTests
     }
 
     [Fact]
-    public void Client_has_no_next_statuses_after_confirmation()
+    public void Client_can_only_cancel_after_confirmation()
     {
-        Assert.Empty(OrderStatusRules.NextStatuses(OrderStatus.Confirmed, OrderActor.Client));
+        var next = OrderStatusRules.NextStatuses(OrderStatus.Confirmed, OrderActor.Client);
+
+        Assert.Single(next);
+        Assert.Equal(OrderStatus.Cancelled, next[0]);
+    }
+
+    [Fact]
+    public void Nobody_can_cancel_order_in_progress()
+    {
+        foreach (var actor in Enum.GetValues<OrderActor>())
+            Assert.Empty(OrderStatusRules.NextStatuses(OrderStatus.InProgress, actor)
+                .Where(s => s == OrderStatus.Cancelled));
     }
 }

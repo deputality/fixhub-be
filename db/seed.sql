@@ -9,9 +9,10 @@
 --   client1@fixhub.test     клиент
 --   client2@fixhub.test     клиент
 --   blocked@fixhub.test     заблокированный клиент
---   master1@fixhub.test     исполнитель (ремонт техники, сантехника)
---   master2@fixhub.test     исполнитель (клининг, репетиторство)
---   master3@fixhub.test     исполнитель (фотография, компьютерная помощь)
+--   master1@fixhub.test     исполнитель (ремонт техники, сантехника), проверен
+--   master2@fixhub.test     исполнитель (клининг, репетиторство), проверен
+--   master3@fixhub.test     исполнитель (фотография, компьютерная помощь), не проверен, но настройку прошёл
+-- У всех учётных записей почта подтверждена, мастера сразу видны в каталоге.
 --
 -- Запуск через Docker:
 --   docker exec -i fixhub-db psql -U fixhub -d fixhub -v ON_ERROR_STOP=1 < db\seed.sql
@@ -68,6 +69,9 @@ VALUES
      'Фотограф и специалист по настройке компьютеров', 'Performer', FALSE, NOW() - INTERVAL '35 days')
 ON CONFLICT ("Email") DO NOTHING;
 
+-- Почта у всех тестовых аккаунтов подтверждена: иначе мастера не видны в каталоге, а клиенты не могут заказывать
+UPDATE "Users" SET "EmailConfirmed" = TRUE WHERE "Email" LIKE '%@fixhub.test';
+
 -- Профессиональные данные мастеров (профиль в кабинете исполнителя)
 UPDATE "Users" SET "Specialization" = 'Ремонт бытовой техники', "ExperienceYears" = 10,
     "City" = 'Минск', "ServiceArea" = 'Весь Минск', "IsVerified" = TRUE
@@ -78,6 +82,12 @@ WHERE "Email" = 'master2@fixhub.test';
 UPDATE "Users" SET "Specialization" = 'Фотография и компьютерная помощь', "ExperienceYears" = 4,
     "City" = 'Минск', "ServiceArea" = 'Центр и ближайшие районы'
 WHERE "Email" = 'master3@fixhub.test';
+
+-- У master3 нет отметки проверки, но чек-лист он прошёл (почта, профиль, услуга, документ): работает на ступени «с лимитами».
+-- Файла на диске у записи нет: в админке документ откроется с ошибкой «Файл не найден», это нормально для тестовых данных
+INSERT INTO "VerificationDocuments" ("UserId", "Kind", "OriginalName", "StoredName", "ContentType", "SizeBytes", "UploadedAt")
+SELECT "Id", 'Passport', 'passport-sample.pdf', 'seed-master3-passport.pdf', 'application/pdf', 1024, NOW() - INTERVAL '30 days'
+FROM "Users" WHERE "Email" = 'master3@fixhub.test';
 
 -- Точки на карте (округлены до ~1 км): для поиска «рядом со мной» и карты
 UPDATE "Users" SET "Latitude" = 53.90, "Longitude" = 27.56 WHERE "Email" = 'master1@fixhub.test';

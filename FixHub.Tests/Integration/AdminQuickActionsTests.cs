@@ -63,6 +63,34 @@ public class AdminQuickActionsTests : IntegrationTestBase
     }
 
     [Fact]
+    public async Task Unblock_reason_is_written_to_audit_log()
+    {
+        var admin = await LoginAdminAsync();
+        var (_, id) = await RegisterWithEmailAsync("Client");
+        await Client.CallAsync(HttpMethod.Post, $"/api/admin/users/{id}/block", new { reason = "Спам" }, admin);
+
+        var response = await Client.CallAsync(HttpMethod.Post, $"/api/admin/users/{id}/unblock",
+            new { reason = "Разобрались" }, admin);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var entry = Assert.Single(await AuditFor(admin, id), a => a.Action == "user.unblock");
+        Assert.Equal("Разобрались", entry.Details);
+    }
+
+    [Fact]
+    public async Task Unblock_does_not_bring_back_deleted_user()
+    {
+        var admin = await LoginAdminAsync();
+        var (email, id) = await RegisterWithEmailAsync("Client");
+        await Client.CallAsync(HttpMethod.Delete, $"/api/admin/users/{id}", new { reason = "Нарушение" }, admin);
+
+        var response = await Client.CallAsync(HttpMethod.Post, $"/api/admin/users/{id}/unblock", new { }, admin);
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await LoginAsync(email)).StatusCode);
+    }
+
+    [Fact]
     public async Task Delete_requires_reason()
     {
         var admin = await LoginAdminAsync();

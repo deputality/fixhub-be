@@ -59,6 +59,13 @@ public class CartItemDto
     }
 
     public string? Comment { get; set; }
+
+    // Нужны корзине на фронтенде: иконка и цвет категории, звёзды рейтинга
+    public int CategoryId { get; set; }
+    public decimal? Rating { get; set; }
+    public int ReviewCount { get; set; }
+
+    // false: услугу уже нельзя заказать (скрыта, мастер заблокирован или не завершил настройку)
     public bool IsAvailable { get; set; }
 }
 

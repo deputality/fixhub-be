@@ -4,10 +4,11 @@ services:
     container_name: fixhub-db
     environment:
       POSTGRES_USER: fixhub
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-fixhub123}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Задайте POSTGRES_PASSWORD в файле .env, образец в .env.example}
       POSTGRES_DB: fixhub
     ports:
-      - "5432:5432"
+      # база доступна только с этой машины; наружу порт не открываем
+      - "127.0.0.1:5432:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
@@ -23,13 +24,14 @@ services:
       db:
         condition: service_healthy
     environment:
-      # Development нужен, чтобы работал Swagger. На сервере: Production и свои JWT_KEY и ADMIN_PASSWORD
-      ASPNETCORE_ENVIRONMENT: ${ASPNETCORE_ENVIRONMENT:-Development}
+      # По умолчанию Production: Swagger выключен, ключ из репозитория и стандартный пароль админа не принимаются.
+      # Для разработки поставьте ASPNETCORE_ENVIRONMENT=Development в .env (так в .env.example)
+      ASPNETCORE_ENVIRONMENT: ${ASPNETCORE_ENVIRONMENT:-Production}
       Database__MigrateOnStartup: "true"
-      ConnectionStrings__Default: "Host=db;Port=5432;Database=fixhub;Username=fixhub;Password=${POSTGRES_PASSWORD:-fixhub123}"
+      ConnectionStrings__Default: "Host=db;Port=5432;Database=fixhub;Username=fixhub;Password=${POSTGRES_PASSWORD:?Задайте POSTGRES_PASSWORD в файле .env}"
       Google__ClientId: ${GOOGLE_CLIENT_ID:-}
-      Jwt__Key: ${JWT_KEY:-fixhub-super-secret-key-change-me-0123456789}
-      Admin__Password: ${ADMIN_PASSWORD:-Admin12345}
+      Jwt__Key: ${JWT_KEY:?Задайте JWT_KEY в файле .env (не короче 32 символов)}
+      Admin__Password: ${ADMIN_PASSWORD:?Задайте ADMIN_PASSWORD в файле .env}
       # адрес фронтенда для ссылок в письмах (сброс пароля, уведомления)
       App__BaseUrl: ${APP_BASE_URL:-http://localhost:5173}
       # за прокси (Nginx) укажите его сеть, например 172.16.0.0/12, чтобы лимиты считались по IP клиентов

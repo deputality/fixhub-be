@@ -210,7 +210,13 @@ public class OrderTests : IntegrationTestBase
         Assert.Equal(HttpStatusCode.OK, (await OrderActionAsync(s.PerformerToken, s.Order.Id, "confirm")).StatusCode);
         Assert.Equal(HttpStatusCode.Conflict, (await OrderActionAsync(s.PerformerToken, s.Order.Id, "confirm")).StatusCode);
 
-        // клиент может отменить только новый заказ
+        // подтверждённый заказ клиент ещё может отменить, а начатый уже нет
+        var confirmed = await PrepareOrderAsync();
+        Assert.Equal(HttpStatusCode.OK, (await OrderActionAsync(confirmed.PerformerToken, confirmed.Order.Id, "confirm")).StatusCode);
+        var cancelConfirmed = await OrderActionAsync(confirmed.ClientToken, confirmed.Order.Id, "cancel");
+        Assert.Equal(HttpStatusCode.OK, cancelConfirmed.StatusCode);
+
+        Assert.Equal(HttpStatusCode.OK, (await OrderActionAsync(s.PerformerToken, s.Order.Id, "start")).StatusCode);
         var tooLate = await OrderActionAsync(s.ClientToken, s.Order.Id, "cancel");
         Assert.Equal(HttpStatusCode.Conflict, tooLate.StatusCode);
 

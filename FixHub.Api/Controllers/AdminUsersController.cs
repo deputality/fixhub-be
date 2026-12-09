@@ -1,4 +1,5 @@
-﻿using FixHub.Api.Data;
+﻿using FixHub.Api.Common;
+using FixHub.Api.Data;
 using FixHub.Api.DTOs;
 using FixHub.Api.Models;
 using FixHub.Api.Services;
@@ -127,13 +128,16 @@ public class AdminUsersController : ControllerBase
         });
     }
 
+    // Тело необязательное: причину можно не указывать, тогда в журнале поле Details останется пустым
     [HttpPost("{id:int}/block")]
-    public Task<ActionResult<AdminUserDto>> Block(int id) => SetBlocked(id, true);
+    public Task<ActionResult<AdminUserDto>> Block(int id, [FromBody] AdminReasonRequest? request = null) =>
+        SetBlocked(id, true, request?.Reason);
 
     [HttpPost("{id:int}/unblock")]
-    public Task<ActionResult<AdminUserDto>> Unblock(int id) => SetBlocked(id, false);
+    public Task<ActionResult<AdminUserDto>> Unblock(int id, [FromBody] AdminReasonRequest? request = null) =>
+        SetBlocked(id, false, request?.Reason);
 
-    private async Task<ActionResult<AdminUserDto>> SetBlocked(int id, bool blocked)
+    private async Task<ActionResult<AdminUserDto>> SetBlocked(int id, bool blocked, string? reason)
     {
         var user = await _db.Users.FindAsync(id);
         if (user == null)
@@ -142,8 +146,14 @@ public class AdminUsersController : ControllerBase
         if (user.Role == UserRole.Admin)
             return BadRequest(new { error = "Администратора заблокировать нельзя" });
 
+        // удалённого пользователя разблокировкой не вернуть: сначала «Восстановить»
+        if (!blocked && user.IsDeleted)
+            return BadRequest(new { error = "Пользователь удалён. Сначала восстановите его" });
+
+        reason = string.IsNullOrWhiteSpace(reason) ? null : reason.Trim();
+
         user.IsBlocked = blocked;
-        _audit.Add(AdminId, blocked ? "user.block" : "user.unblock", "User", user.Id, user.FullName);
+        _audit.Add(AdminId, blocked ? "user.block" : "user.unblock", "User", user.Id, user.FullName, reason);
         await _db.SaveChangesAsync();
 
         _logger.LogWarning("Администратор {AdminId} {Action} пользователя {UserId}",
@@ -260,6 +270,10 @@ public class AdminUsersController : ControllerBase
         var user = await _db.Users.FindAsync(id);
         if (user == null)
             return NotFound(new { error = "Пользователь не найден" });
+
+        // обезличенный аккаунт (человек удалил себя сам) вернуть нельзя: имя, почта и документы стёрты
+        if (user.IsDeleted && DeletedAccounts.IsAnonymized(user))
+            return BadRequest(new { error = "Пользователь удалил аккаунт сам, данные стёрты. Восстановить его нельзя" });
 
         if (user.IsDeleted)
         {

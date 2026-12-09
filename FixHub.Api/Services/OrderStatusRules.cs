@@ -1,4 +1,4 @@
-using FixHub.Api.Models;
+﻿using FixHub.Api.Models;
 
 namespace FixHub.Api.Services;
 
@@ -18,6 +18,8 @@ public static class OrderStatusRules
         new(OrderStatus.New, OrderStatus.Cancelled, OrderActor.Client),         // клиент отменяет новый заказ
         new(OrderStatus.New, OrderStatus.Confirmed, OrderActor.Performer),      // исполнитель подтверждает
         new(OrderStatus.New, OrderStatus.Cancelled, OrderActor.Performer),      // исполнитель отклоняет
+        new(OrderStatus.Confirmed, OrderStatus.Cancelled, OrderActor.Client),   // клиент передумал до начала работ
+        new(OrderStatus.Confirmed, OrderStatus.Cancelled, OrderActor.Performer), // мастер не может приехать
         new(OrderStatus.Confirmed, OrderStatus.InProgress, OrderActor.Performer),
         new(OrderStatus.InProgress, OrderStatus.Completed, OrderActor.Performer)
     };

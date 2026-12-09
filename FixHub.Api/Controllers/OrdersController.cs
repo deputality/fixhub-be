@@ -18,14 +18,17 @@ public class OrdersController : ControllerBase
     private readonly ILogger<OrdersController> _logger;
     private readonly INotificationService _notifications;
     private readonly IRealtimeNotifier _realtime;
+    private readonly PerformerAccessService _access;
 
     public OrdersController(
-        AppDbContext db, ILogger<OrdersController> logger, INotificationService notifications, IRealtimeNotifier realtime)
+        AppDbContext db, ILogger<OrdersController> logger, INotificationService notifications, IRealtimeNotifier realtime,
+        PerformerAccessService access)
     {
         _db = db;
         _logger = logger;
         _notifications = notifications;
         _realtime = realtime;
+        _access = access;
     }
 
     private int CurrentUserId => int.Parse(User.FindFirst("sub")!.Value);
@@ -62,6 +65,8 @@ public class OrdersController : ControllerBase
                 Id = i.Id,
                 ServiceId = i.ServiceId,
                 ServiceTitle = i.ServiceTitle,
+                CategoryId = i.Service.CategoryId,
+                PhotoUrl = i.Service.PhotoUrl,
                 UnitPrice = i.UnitPrice,
                 Quantity = i.Quantity,
                 LineTotal = i.UnitPrice * i.Quantity,
@@ -92,8 +97,10 @@ public class OrdersController : ControllerBase
         if (cart.Count == 0)
             return BadRequest(new { error = "Корзина пуста" });
 
+        // то же правило, что в каталоге: скрытая категория или мастер без завершённой настройки тоже недоступны
+        var visibleIds = await _access.VisibleServiceIdsAsync(cart.Select(c => c.ServiceId));
         var unavailable = cart
-            .Where(c => !c.Service.IsActive || c.Service.Performer.IsBlocked)
+            .Where(c => !visibleIds.Contains(c.ServiceId))
             .Select(c => c.Service.Title)
             .ToList();
 
@@ -104,18 +111,32 @@ public class OrdersController : ControllerBase
             });
 
         // выбранное время должно быть в расписании мастера и не занято (в том числе другой позицией этой же корзины)
+        // пока идёт проверка, другие заказы к этим мастерам ждут: так один слот не достанется двоим
+        await ScheduleRules.LockPerformersAsync(_db, cart.Select(c => c.Service.PerformerId));
+
         var takenInCart = new HashSet<(int PerformerId, DateOnly Date, TimeOnly Time)>();
+        // запас в один день из-за разницы часовых поясов; дата могла устареть, пока позиция лежала в корзине
+        var earliest = DateOnly.FromDateTime(DateTime.UtcNow).AddDays(-1);
         foreach (var c in cart)
         {
+            if (c.DesiredDate != null && c.DesiredDate < earliest)
+                return BadRequest(new { error = $"Желаемая дата для услуги «{c.Service.Title}» уже прошла, выберите другую" });
+
+            var slots = ScheduleRules.SlotsFor(c.Service.Unit, c.Quantity);
             var error = await ScheduleRules.ValidateAsync(
-                _db, c.Service.PerformerId, c.Service.Title, c.DesiredDate, c.DesiredTime, required: true);
+                _db, c.Service.PerformerId, c.Service.Title, c.DesiredDate, c.DesiredTime, required: true, slots);
             if (error != null)
                 return BadRequest(new { error });
 
-            // у мастера без расписания время не сохраняем
-            if (c.DesiredTime != null && await ScheduleRules.HasScheduleAsync(_db, c.Service.PerformerId)
-                && !takenInCart.Add((c.Service.PerformerId, c.DesiredDate!.Value, c.DesiredTime.Value)))
-                return BadRequest(new { error = $"Время для услуги «{c.Service.Title}» совпадает с другой позицией корзины" });
+            // у мастера без расписания время не сохраняем; занять нужно все часы позиции, а не только первый
+            if (c.DesiredTime != null && await ScheduleRules.HasScheduleAsync(_db, c.Service.PerformerId))
+            {
+                foreach (var slot in ScheduleRules.Occupied(c.DesiredTime.Value, slots))
+                {
+                    if (!takenInCart.Add((c.Service.PerformerId, c.DesiredDate!.Value, slot)))
+                        return BadRequest(new { error = $"Время для услуги «{c.Service.Title}» совпадает с другой позицией корзины" });
+                }
+            }
         }
 
         var now = DateTime.UtcNow;
@@ -192,14 +213,17 @@ public class OrdersController : ControllerBase
         if (service == null)
             return NotFound(new { error = "Услуга не найдена" });
 
-        if (!service.IsActive || service.Performer.IsBlocked
-            || service.Category.IsHidden || service.Category.Parent?.IsHidden == true)
+        if (!(await _access.VisibleServiceIdsAsync(new[] { service.Id })).Contains(service.Id))
             return BadRequest(new { error = "Эта услуга недоступна для заказа" });
 
         var desiredTime = TimeFormat.Parse(request.DesiredTime);
 
+        await using var tx = await _db.Database.BeginTransactionAsync();
+        await ScheduleRules.LockPerformersAsync(_db, new[] { service.PerformerId });
+
         var slotError = await ScheduleRules.ValidateAsync(
-            _db, service.PerformerId, service.Title, request.DesiredDate, desiredTime, required: true);
+            _db, service.PerformerId, service.Title, request.DesiredDate, desiredTime, required: true,
+            ScheduleRules.SlotsFor(service.Unit, request.Quantity));
         if (slotError != null)
             return BadRequest(new { error = slotError });
 
@@ -223,6 +247,7 @@ public class OrdersController : ControllerBase
             order.Id);
 
         await _db.SaveChangesAsync();
+        await tx.CommitAsync();
 
         await _realtime.OrderChangedAsync(order.Id, order.PerformerId, userId);
 
@@ -294,6 +319,23 @@ public class OrdersController : ControllerBase
             q = q.Where(o => o.Status == status);
 
         var items = await q.OrderByDescending(o => o.CreatedAt).Select(ToDto).ToListAsync();
+
+        // рейтинг мастеров одним запросом на весь список, а не по запросу на каждый заказ
+        var performerIds = items.Select(o => o.PerformerId).Distinct().ToList();
+        var ratings = await _db.Reviews
+            .AsNoTracking()
+            .Where(r => performerIds.Contains(r.PerformerId) && !r.IsHidden)
+            .GroupBy(r => r.PerformerId)
+            .Select(g => new { PerformerId = g.Key, Average = g.Average(r => (decimal?)r.Rating), Count = g.Count() })
+            .ToListAsync();
+
+        foreach (var order in items)
+        {
+            var rating = ratings.FirstOrDefault(r => r.PerformerId == order.PerformerId);
+            order.PerformerRating = ReviewProjection.Round(rating?.Average);
+            order.PerformerReviewCount = rating?.Count ?? 0;
+        }
+
         return Ok(items);
     }
 
@@ -318,7 +360,7 @@ public class OrdersController : ControllerBase
         [FromQuery] int page = 1,
         [FromQuery] int pageSize = 20)
     {
-        page = Math.Max(page, 1);
+        page = Math.Clamp(page, 1, 100000);
         pageSize = Math.Clamp(pageSize, 1, 50);
 
         var q = _db.Orders.AsNoTracking().AsQueryable();
@@ -402,11 +444,7 @@ public class OrdersController : ControllerBase
             return NotFound(new { error = "Заказ не найден" });
 
         var serviceIds = source.Select(i => i.ServiceId).Distinct().ToList();
-        var available = (await _db.Services
-            .Where(s => serviceIds.Contains(s.Id))
-            .Where(ServiceProjection.IsVisible)
-            .Select(s => s.Id)
-            .ToListAsync()).ToHashSet();
+        var available = await _access.VisibleServiceIdsAsync(serviceIds);
 
         var cart = await _db.CartItems
             .Where(c => c.ClientId == userId && serviceIds.Contains(c.ServiceId))
