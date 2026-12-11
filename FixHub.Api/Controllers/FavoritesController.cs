@@ -16,10 +16,12 @@ namespace FixHub.Api.Controllers;
 public class FavoritesController : ControllerBase
 {
     private readonly AppDbContext _db;
+    private readonly PerformerAccessService _access;
 
-    public FavoritesController(AppDbContext db)
+    public FavoritesController(AppDbContext db, PerformerAccessService access)
     {
         _db = db;
+        _access = access;
     }
 
     private int CurrentUserId => int.Parse(User.FindFirst("sub")!.Value);
@@ -36,7 +38,7 @@ public class FavoritesController : ControllerBase
             .Where(f => f.UserId == userId)
             .OrderByDescending(f => f.CreatedAt).ThenByDescending(f => f.Id)
             .Select(f => f.Service)
-            .Where(ServiceProjection.IsVisible)
+            .Where(_access.VisibleServices)
             .Select(ServiceProjection.ToDto(_db))
             .ToListAsync();
 
@@ -102,7 +104,7 @@ public class FavoritesController : ControllerBase
         var visible = await _db.Services
             .AsNoTracking()
             .Where(s => s.Id == serviceId)
-            .Where(ServiceProjection.IsVisible)
+            .Where(_access.VisibleServices)
             .AnyAsync();
 
         if (!visible)

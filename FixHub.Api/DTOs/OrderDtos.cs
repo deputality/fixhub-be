@@ -49,6 +49,11 @@ public class OrderItemDto
     public int Id { get; set; }
     public int ServiceId { get; set; }
     public string ServiceTitle { get; set; } = null!;
+
+    // Категория и фото услуги нужны списку заказов, чтобы не запрашивать каждую услугу отдельно
+    public int CategoryId { get; set; }
+    public string? PhotoUrl { get; set; }
+
     public decimal UnitPrice { get; set; }
     public int Quantity { get; set; }
     public decimal LineTotal { get; set; }
@@ -94,6 +99,10 @@ public class OrderDto
 
     // Телефон мастера виден клиенту только после подтверждения заказа
     public string? PerformerPhone { get; set; }
+
+    // Рейтинг мастера; заполняется только в списке заказов клиента (GET /api/orders/my)
+    public decimal? PerformerRating { get; set; }
+    public int PerformerReviewCount { get; set; }
 
     // Причина отмены или отклонения; null, если заказ не отменён
     public string? CancelReason { get; set; }

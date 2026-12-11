@@ -42,11 +42,21 @@ public static class ServiceProjection
             .Count(r => r.PerformerId == s.PerformerId && !r.IsHidden)
     };
 
-    // Услуга видна в каталоге: активна, исполнитель не заблокирован и подтвердил почту, категория не скрыта
-    public static readonly Expression<Func<Service, bool>> IsVisible = s =>
-        s.IsActive && !s.Performer.IsBlocked && s.Performer.EmailConfirmed
+    // Единое правило «услуга доступна клиенту». По нему решают каталог, избранное, ссылки для шаринга,
+    // корзина, оформление заказа и выбор предложения по заявке, поэтому разойтись они не могут.
+    // Услуга доступна, если она активна, мастер не заблокирован и подтвердил почту, категория не скрыта,
+    // а при включённом чек-листе мастер ещё и заполнил профиль и загрузил документы (иначе он не сможет принять заказ).
+    // Обычно берётся через PerformerAccessService.VisibleServices, который знает настройку чек-листа
+    public static Expression<Func<Service, bool>> IsVisible(AppDbContext db, bool requireSetup) => s =>
+        s.IsActive && !s.Performer.IsBlocked && !s.Performer.IsDeleted && s.Performer.EmailConfirmed
         && !s.Category.IsHidden
-        && (s.Category.Parent == null || !s.Category.Parent.IsHidden);
+        && (s.Category.Parent == null || !s.Category.Parent.IsHidden)
+        && (!requireSetup
+            || (!string.IsNullOrWhiteSpace(s.Performer.Phone)
+                && !string.IsNullOrWhiteSpace(s.Performer.Bio)
+                && !string.IsNullOrWhiteSpace(s.Performer.Specialization)
+                && !string.IsNullOrWhiteSpace(s.Performer.City)
+                && (s.Performer.IsVerified || db.VerificationDocuments.Any(d => d.UserId == s.PerformerId))));
 
     public static void RoundRatings(ServiceDto s)
     {

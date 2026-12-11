@@ -371,4 +371,55 @@ public class ScheduleRequestsAndReviewExtrasTests : IntegrationTestBase
             .ReadAsync<List<PortfolioItemDto>>();
         Assert.Equal(new[] { "/uploads/3.jpg" }, Assert.Single(list).PhotoUrls.ToArray());
     }
+
+    // ---------- слоты: гонка и прошедшее время ----------
+
+    [Fact]
+    public async Task Parallel_orders_cannot_take_the_same_slot()
+    {
+        var (performer, _, service, _) = await PreparePerformerAsync();
+        var date = Future();
+        var day = (int)DateOnly.Parse(date).DayOfWeek;
+        if (day == 0) day = 7;
+
+        var save = await Client.CallAsync(HttpMethod.Put, "/api/performer/schedule", new
+        {
+            days = new[] { new { dayOfWeek = day, startTime = "09:00", endTime = "12:00" } }
+        }, performer);
+        Assert.Equal(HttpStatusCode.OK, save.StatusCode);
+
+        var tokens = new List<string>();
+        for (var i = 0; i < 5; i++)
+            tokens.Add((await RegisterAsync("Client")).Item1);
+
+        var responses = await Task.WhenAll(tokens.Select(t => QuickAsync(t, service.Id, date, "10:00")));
+
+        // слот достаётся ровно одному клиенту, остальные получают отказ
+        Assert.Single(responses, r => r.StatusCode == HttpStatusCode.OK);
+        Assert.Equal(tokens.Count - 1, responses.Count(r => r.StatusCode == HttpStatusCode.BadRequest));
+    }
+
+    [Fact]
+    public async Task Past_slot_is_not_free_and_cannot_be_booked()
+    {
+        var (performer, performerId, service, _) = await PreparePerformerAsync();
+        var (client, _) = await RegisterAsync("Client");
+
+        // вчерашняя дата ещё проходит проверку «не в прошлом» (запас на часовые пояса), а слот уже прошёл
+        var date = DateTime.UtcNow.AddDays(-1).ToString("yyyy-MM-dd");
+        var day = (int)DateOnly.Parse(date).DayOfWeek;
+        if (day == 0) day = 7;
+
+        var save = await Client.CallAsync(HttpMethod.Put, "/api/performer/schedule", new
+        {
+            days = new[] { new { dayOfWeek = day, startTime = "09:00", endTime = "12:00" } }
+        }, performer);
+        Assert.Equal(HttpStatusCode.OK, save.StatusCode);
+
+        var slots = await (await Client.CallAsync(HttpMethod.Get, $"/api/performers/{performerId}/slots?date={date}"))
+            .ReadAsync<SlotsDto>();
+        Assert.All(slots.Slots, s => Assert.False(s.IsFree));
+
+        Assert.Equal(HttpStatusCode.BadRequest, (await QuickAsync(client, service.Id, date, "10:00")).StatusCode);
+    }
 }

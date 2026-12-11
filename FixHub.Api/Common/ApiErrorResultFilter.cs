@@ -20,6 +20,7 @@ public class ApiErrorResultFilter : IAlwaysRunResultFilter
 
         string message;
         IDictionary<string, string[]>? details = null;
+        string? code = null;
 
         switch (objectResult.Value)
         {
@@ -34,7 +35,8 @@ public class ApiErrorResultFilter : IAlwaysRunResultFilter
                 message = ApiErrors.DefaultMessage(status);
                 break;
             default:
-                message = ReadErrorProperty(objectResult.Value) ?? ApiErrors.DefaultMessage(status);
+                message = ReadProperty(objectResult.Value, "error") ?? ApiErrors.DefaultMessage(status);
+                code = ReadProperty(objectResult.Value, "code");
                 break;
         }
 
@@ -42,6 +44,7 @@ public class ApiErrorResultFilter : IAlwaysRunResultFilter
         {
             Status = status,
             Error = message,
+            Code = code,
             TraceId = context.HttpContext.TraceIdentifier,
             Details = details
         })
@@ -52,11 +55,11 @@ public class ApiErrorResultFilter : IAlwaysRunResultFilter
 
     public void OnResultExecuted(ResultExecutedContext context) { }
 
-    // достаёт текст из ответов вида new { error = "..." }
-    private static string? ReadErrorProperty(object value)
+    // достаёт поле из ответов вида new { error = "...", code = "..." }
+    private static string? ReadProperty(object value, string name)
     {
         var property = value.GetType().GetProperty(
-            "error", BindingFlags.Public | BindingFlags.Instance | BindingFlags.IgnoreCase);
+            name, BindingFlags.Public | BindingFlags.Instance | BindingFlags.IgnoreCase);
         return property?.GetValue(value)?.ToString();
     }
 }

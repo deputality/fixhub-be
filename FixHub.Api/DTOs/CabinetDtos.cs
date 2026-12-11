@@ -83,6 +83,23 @@ public class AdminUserDto
     // Сколько документов для проверки загрузил мастер
     public int DocumentsCount { get; set; }
     public DateTime CreatedAt { get; set; }
+
+    // Почта подтверждена ссылкой из письма
+    public bool EmailConfirmed { get; set; }
+
+    // Проверка отклонена администратором и с тех пор не загружались новые документы
+    public DateTime? VerificationRejectedAt { get; set; }
+
+    // «Мягко» удалён: вход закрыт, но данные целы и удаление можно отменить
+    public bool IsDeleted { get; set; }
+    public DateTime? DeletedAt { get; set; }
+    public string? DeleteReason { get; set; }
+
+    // Для меток «подозрительный»
+    public int ComplaintsCount { get; set; }
+    public int RegistrationsFromSameIp { get; set; }
+    public bool EmailLooksFake { get; set; }
+    public List<string> SuspicionReasons { get; set; } = new();
 }
 
 public class AdminUserQuery
@@ -96,10 +113,103 @@ public class AdminUserQuery
     // true / false: только проверенные / только непроверенные
     public bool? IsVerified { get; set; }
 
-    [Range(1, int.MaxValue)]
+    // true: только удалённые, по умолчанию удалённые в списке не показываются
+    public bool? IsDeleted { get; set; }
+
+    // true / false: только с подтверждённой / только с неподтверждённой почтой
+    public bool? EmailConfirmed { get; set; }
+
+    // Зарегистрированные за последние N часов (например, 24)
+    [Range(1, 24 * 365)]
+    public int? RegisteredWithinHours { get; set; }
+
+    // true: только подозрительные (см. SuspicionRules)
+    public bool? Suspicious { get; set; }
+
+    // true: мастера в очереди на проверку (не проверены, не заблокированы, не удалены, проверку не отклоняли)
+    public bool? VerificationPending { get; set; }
+
+    // true / false: есть ли у пользователя загруженные документы
+    public bool? HasDocuments { get; set; }
+
+    [Range(1, 100000)]
     public int Page { get; set; } = 1;
 
     [Range(1, 50)]
+    public int PageSize { get; set; } = 20;
+}
+
+// Причина действия: попадает в журнал аудита (поле Details)
+public class AdminReasonRequest
+{
+    [MaxLength(500)]
+    public string? Reason { get; set; }
+}
+
+public class AdminRejectVerificationRequest
+{
+    [Required, MinLength(3), MaxLength(500)]
+    public string Reason { get; set; } = null!;
+}
+
+public class AdminDeleteUserRequest
+{
+    [Required, MinLength(3), MaxLength(500)]
+    public string Reason { get; set; } = null!;
+}
+
+// Причина для удаления контента администратором (отзыв, ответ мастера, сообщение, жалоба)
+public class AdminRequiredReasonRequest
+{
+    [Required, MinLength(3), MaxLength(500)]
+    public string Reason { get; set; } = null!;
+}
+
+// Сообщение чата в админке
+public class AdminMessageDto
+{
+    public int Id { get; set; }
+    public int OrderId { get; set; }
+    public int SenderId { get; set; }
+    public string SenderName { get; set; } = null!;
+    public string SenderRole { get; set; } = null!;
+    public string Text { get; set; } = null!;
+    public DateTime CreatedAt { get; set; }
+}
+
+// Строка списка чатов: одна на заказ
+public class AdminChatDto
+{
+    public int OrderId { get; set; }
+    public int ClientId { get; set; }
+    public string ClientName { get; set; } = null!;
+    public int PerformerId { get; set; }
+    public string PerformerName { get; set; } = null!;
+    public int MessagesCount { get; set; }
+    public string LastMessageText { get; set; } = "";
+    public DateTime LastMessageAt { get; set; }
+}
+
+// Открытый чат: участники и вся переписка по порядку
+public class AdminChatDetailDto
+{
+    public int OrderId { get; set; }
+    public int ClientId { get; set; }
+    public string ClientName { get; set; } = null!;
+    public int PerformerId { get; set; }
+    public string PerformerName { get; set; } = null!;
+    public List<AdminMessageDto> Messages { get; set; } = new();
+}
+
+public class AdminChatQuery
+{
+    [MaxLength(100)]
+    public string? Search { get; set; }
+
+    [Range(1, 100000)]
+    public int Page { get; set; } = 1;
+
+    [Range(1, 100)]
     public int PageSize { get; set; } = 20;
 }
 

@@ -1,4 +1,5 @@
-﻿using FixHub.Api.Data;
+﻿using FixHub.Api.Common;
+using FixHub.Api.Data;
 using FixHub.Api.DTOs;
 using FixHub.Api.Models;
 using FixHub.Api.Services;
@@ -58,7 +59,7 @@ public class ProfileController : ControllerBase
         {
             // аватар принимаем только с нашего хранилища, а не произвольную ссылку
             var avatar = request.AvatarUrl?.Trim();
-            if (!string.IsNullOrEmpty(avatar) && !avatar.StartsWith("/uploads/"))
+            if (!string.IsNullOrEmpty(avatar) && !UploadUrls.IsValid(avatar))
                 return BadRequest(new { error = "Некорректный адрес фото" });
 
             if ((request.Latitude == null) != (request.Longitude == null))
@@ -185,7 +186,7 @@ public class ProfileController : ControllerBase
         foreach (var service in await _db.Services.Where(s => s.PerformerId == userId).ToListAsync())
             service.IsActive = false;
 
-        user.Email = $"deleted-{userId}@deleted.invalid";
+        user.Email = DeletedAccounts.EmailFor(userId);
         user.FullName = "Удалённый пользователь";
         user.Phone = null;
         user.Bio = null;
@@ -199,6 +200,12 @@ public class ProfileController : ControllerBase
         user.IsVerified = false;
         user.EmailNotifications = false;
         user.IsBlocked = true;
+
+        // как и при удалении администратором, ставим отметку: так аккаунт пропадает из списков и его нельзя «разблокировать»
+        user.IsDeleted = true;
+        user.DeletedAt = DateTime.UtcNow;
+        user.DeleteReason = DeletedAccounts.SelfDeleteReason;
+        user.BlockedBeforeDelete = false;
         user.PasswordHash = _hasher.HashPassword(user, Guid.NewGuid().ToString("N") + Guid.NewGuid().ToString("N"));
 
         await _db.SaveChangesAsync();

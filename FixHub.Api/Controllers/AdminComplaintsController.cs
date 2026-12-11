@@ -126,6 +126,22 @@ public class AdminComplaintsController : ControllerBase
         return Ok(await LoadOne(id));
     }
 
+    // Удалить жалобу из списка (например, спам или дубликат)
+    [HttpDelete("{id:int}")]
+    public async Task<IActionResult> Delete(int id, [FromBody] AdminRequiredReasonRequest request)
+    {
+        var complaint = await _db.Complaints.FindAsync(id);
+        if (complaint == null)
+            return NotFound(new { error = "Жалоба не найдена" });
+
+        _audit.Add(AdminId, "complaint.delete", "Complaint", complaint.Id, $"Жалоба №{complaint.Id}", request.Reason.Trim());
+        _db.Complaints.Remove(complaint);
+        await _db.SaveChangesAsync();
+
+        _logger.LogWarning("Администратор {AdminId} удалил жалобу {ComplaintId}", AdminId, id);
+        return NoContent();
+    }
+
     private void Finish(Complaint complaint, string status, string? note)
     {
         complaint.Status = status;

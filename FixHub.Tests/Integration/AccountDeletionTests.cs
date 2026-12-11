@@ -57,6 +57,21 @@ public class AccountDeletionTests : IntegrationTestBase
     }
 
     [Fact]
+    public async Task Self_deleted_account_is_marked_deleted_and_cannot_be_restored()
+    {
+        var (token, _) = await RegisterWithEmailAsync("Client");
+        var me = await (await Client.CallAsync(HttpMethod.Get, "/api/auth/me", token: token)).ReadAsync<UserDto>();
+        Assert.Equal(HttpStatusCode.OK, (await DeleteAsync(token, Password)).StatusCode);
+        var admin = await LoginAdminAsync();
+
+        var restore = await Client.CallAsync(HttpMethod.Post, $"/api/admin/users/{me.Id}/restore", new { }, admin);
+        var unblock = await Client.CallAsync(HttpMethod.Post, $"/api/admin/users/{me.Id}/unblock", new { }, admin);
+
+        Assert.Equal(HttpStatusCode.BadRequest, restore.StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, unblock.StatusCode);
+    }
+
+    [Fact]
     public async Task Email_of_deleted_account_can_be_used_for_new_registration()
     {
         var (token, email) = await RegisterWithEmailAsync("Client");

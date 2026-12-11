@@ -8,17 +8,30 @@ namespace FixHub.Api.Common;
 // Лимиты по IP. Настройки (раздел "RateLimit"): Enabled, а для каждой политики PermitLimit и WindowMinutes
 public static class RateLimits
 {
+    // У каждого действия свой счётчик: за общим NAT (офис, общежитие) вход одних людей не должен
+    // исчерпывать лимит на сброс пароля или подтверждение почты у других
     public const string Register = "register";
-    public const string Mail = "mail";
     public const string Upload = "upload";
+    public const string Login = "login";
+    public const string Google = "google";
+    public const string ForgotPassword = "forgot-password";
+    public const string ResetPassword = "reset-password";
+    public const string ConfirmEmail = "confirm-email";
+    public const string ResendConfirmation = "resend-confirmation";
 
     public static IServiceCollection AddAppRateLimits(this IServiceCollection services, IConfiguration configuration)
     {
         return services.AddRateLimiter(options =>
         {
             AddPolicy(options, Register, permits: 10, minutes: 10);
-            AddPolicy(options, Mail, permits: 5, minutes: 10);
             AddPolicy(options, Upload, permits: 30, minutes: 10);
+            AddPolicy(options, Login, permits: 30, minutes: 10);
+            AddPolicy(options, Google, permits: 30, minutes: 10);
+            AddPolicy(options, ForgotPassword, permits: 5, minutes: 10);
+            AddPolicy(options, ResetPassword, permits: 15, minutes: 10);
+            AddPolicy(options, ConfirmEmail, permits: 15, minutes: 10);
+            // повторное письмо просит вошедший пользователь: считаем по нему, а не по общему адресу
+            AddPolicy(options, ResendConfirmation, permits: 5, minutes: 10, perUser: true);
 
             options.OnRejected = async (context, ct) =>
             {
@@ -37,7 +50,7 @@ public static class RateLimits
         });
     }
 
-    private static void AddPolicy(RateLimiterOptions options, string name, int permits, int minutes)
+    private static void AddPolicy(RateLimiterOptions options, string name, int permits, int minutes, bool perUser = false)
     {
         options.AddPolicy(name, http =>
         {
@@ -45,9 +58,11 @@ public static class RateLimits
             if (!config.GetValue("RateLimit:Enabled", true))
                 return RateLimitPartition.GetNoLimiter("off");
 
-            var ip = http.Connection.RemoteIpAddress?.ToString() ?? "unknown";
+            var key = http.Connection.RemoteIpAddress?.ToString() ?? "unknown";
+            if (perUser && http.User.FindFirst("sub")?.Value is { } userId)
+                key = $"user:{userId}";
 
-            return RateLimitPartition.GetFixedWindowLimiter(ip, _ => new FixedWindowRateLimiterOptions
+            return RateLimitPartition.GetFixedWindowLimiter(key, _ => new FixedWindowRateLimiterOptions
             {
                 PermitLimit = config.GetValue($"RateLimit:{name}:PermitLimit", permits),
                 Window = TimeSpan.FromMinutes(config.GetValue($"RateLimit:{name}:WindowMinutes", minutes)),

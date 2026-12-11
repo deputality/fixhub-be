@@ -73,9 +73,10 @@ public class ScheduleController : ControllerBase
         return Ok(await LoadAsync(userId));
     }
 
-    // Свободные слоты мастера на дату (для выбора времени при заказе)
+    // Свободные слоты мастера на дату (для выбора времени при заказе).
+    // slots: сколько часов подряд нужно (услуга на несколько часов); по умолчанию один
     [HttpGet("api/performers/{id:int}/slots")]
-    public async Task<ActionResult<SlotsDto>> GetSlots(int id, [FromQuery] DateOnly date)
+    public async Task<ActionResult<SlotsDto>> GetSlots(int id, [FromQuery] DateOnly date, [FromQuery] int slots = 1)
     {
         var exists = await _db.Users
             .AnyAsync(u => u.Id == id && u.Role == UserRole.Performer && !u.IsBlocked && u.EmailConfirmed);
@@ -83,7 +84,7 @@ public class ScheduleController : ControllerBase
         if (!exists)
             return NotFound(new { error = "Мастер не найден" });
 
-        return Ok(await ScheduleRules.GetSlotsAsync(_db, id, date));
+        return Ok(await ScheduleRules.GetSlotsAsync(_db, id, date, Math.Clamp(slots, 1, 24)));
     }
 
     private async Task<List<WorkingDayDto>> LoadAsync(int performerId)

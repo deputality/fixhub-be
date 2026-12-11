@@ -60,7 +60,7 @@ public class PerformerReviewsDto
 // Параметры списка отзывов (в адресе запроса)
 public class ReviewQuery
 {
-    [Range(1, int.MaxValue)]
+    [Range(1, 100000)]
     public int Page { get; set; } = 1;
 
     [Range(1, 50)]

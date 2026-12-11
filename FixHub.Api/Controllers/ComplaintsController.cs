@@ -1,6 +1,7 @@
 ﻿using FixHub.Api.Data;
 using FixHub.Api.DTOs;
 using FixHub.Api.Models;
+using FixHub.Api.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -17,11 +18,13 @@ public class ComplaintsController : ControllerBase
 
     private readonly AppDbContext _db;
     private readonly ILogger<ComplaintsController> _logger;
+    private readonly IRealtimeNotifier _realtime;
 
-    public ComplaintsController(AppDbContext db, ILogger<ComplaintsController> logger)
+    public ComplaintsController(AppDbContext db, ILogger<ComplaintsController> logger, IRealtimeNotifier realtime)
     {
         _db = db;
         _logger = logger;
+        _realtime = realtime;
     }
 
     private int CurrentUserId => int.Parse(User.FindFirst("sub")!.Value);
@@ -91,6 +94,9 @@ public class ComplaintsController : ControllerBase
 
         _db.Complaints.Add(complaint);
         await _db.SaveChangesAsync();
+
+        // у администратора новая жалоба появится в списке сразу
+        await _realtime.AdminChangedAsync();
 
         _logger.LogInformation("Пользователь {UserId} отправил жалобу {ComplaintId} ({Kind})",
             complaint.ReporterId, complaint.Id, complaint.Kind);

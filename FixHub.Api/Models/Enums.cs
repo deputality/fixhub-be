@@ -31,7 +31,10 @@ public enum NotificationType
     NewMessage = 5,
     NewOffer = 6,
     OfferAccepted = 7,
-    ReviewReply = 8
+    ReviewReply = 8,
+    VerificationReminder = 9,
+    VerificationRejected = 10,
+    ContentRemoved = 11
 }
 
 // Заявка клиента «назовите цену»

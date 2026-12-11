@@ -14,20 +14,21 @@ namespace FixHub.Api.Controllers;
 public class CatalogController : ControllerBase
 {
     private readonly AppDbContext _db;
+    private readonly PerformerAccessService _access;
 
-    public CatalogController(AppDbContext db)
+    public CatalogController(AppDbContext db, PerformerAccessService access)
     {
         _db = db;
+        _access = access;
     }
 
     private Expression<Func<Service, ServiceDto>> ToDto => ServiceProjection.ToDto(_db);
 
-    // В каталог попадают только активные услуги незаблокированных исполнителей
-    // из нескрытых категорий
+    // В каталог попадают только услуги, доступные клиенту (общее правило в ServiceProjection.IsVisible)
     private IQueryable<Service> Visible() =>
         _db.Services
             .AsNoTracking()
-            .Where(ServiceProjection.IsVisible);
+            .Where(_access.VisibleServices);
 
     [HttpGet]
     public async Task<ActionResult<PagedResult<ServiceDto>>> Search([FromQuery] CatalogQuery query)

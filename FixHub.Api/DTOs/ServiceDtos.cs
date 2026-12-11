@@ -110,7 +110,7 @@ public class CatalogQuery
 
     public CatalogSort Sort { get; set; } = CatalogSort.Newest;
 
-    [Range(1, int.MaxValue)]
+    [Range(1, 100000)]
     public int Page { get; set; } = 1;
 
     [Range(1, 50)]
