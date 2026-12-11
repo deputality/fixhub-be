@@ -87,7 +87,7 @@ public class AdminQuickActionsTests : IntegrationTestBase
         var response = await Client.CallAsync(HttpMethod.Post, $"/api/admin/users/{id}/unblock", new { }, admin);
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
-        Assert.Equal(HttpStatusCode.Unauthorized, (await LoginAsync(email)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await LoginAsync(email)).StatusCode);
     }
 
     [Fact]

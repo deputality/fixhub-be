@@ -112,7 +112,7 @@ public class OrderStatusRulesTests
     public void Nobody_can_cancel_order_in_progress()
     {
         foreach (var actor in Enum.GetValues<OrderActor>())
-            Assert.Empty(OrderStatusRules.NextStatuses(OrderStatus.InProgress, actor)
-                .Where(s => s == OrderStatus.Cancelled));
+            Assert.DoesNotContain(OrderStatus.Cancelled,
+                OrderStatusRules.NextStatuses(OrderStatus.InProgress, actor));
     }
 }

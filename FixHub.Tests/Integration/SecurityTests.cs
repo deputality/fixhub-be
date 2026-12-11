@@ -29,4 +29,26 @@ public class SecurityTests : IntegrationTestBase
         Assert.Equal(HttpStatusCode.Unauthorized, old.StatusCode);
         Assert.Equal(HttpStatusCode.OK, fresh.StatusCode);
     }
+
+    [Fact]
+    public async Task Sql_injection_in_search_is_treated_as_plain_text()
+    {
+        var admin = await LoginAdminAsync();
+        var attack = Uri.EscapeDataString("' OR '1'='1");
+
+        var catalog = await Client.CallAsync(HttpMethod.Get, $"/api/catalog?search={attack}");
+        var users = await Client.CallAsync(HttpMethod.Get, $"/api/admin/users?search={attack}", token: admin);
+
+        Assert.Equal(HttpStatusCode.OK, catalog.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, users.StatusCode);
+        Assert.Equal(0, (await users.ReadAsync<PagedResult<object>>()).TotalCount);
+    }
+
+    [Fact]
+    public async Task Api_responses_forbid_scripts()
+    {
+        var response = await Client.CallAsync(HttpMethod.Get, "/api/catalog");
+
+        Assert.Contains("default-src 'none'", response.Headers.GetValues("Content-Security-Policy").Single());
+    }
 }

@@ -29,4 +29,18 @@ public class SearchQueryTests
     [Fact]
     public void Only_stop_words_give_no_pattern() =>
         Assert.Null(SearchQuery.Parse("мне нужен мастер").Expanded);
+
+    // Кавычки и точки с запятой из запроса не должны попадать в шаблон поиска
+    [Theory]
+    [InlineData("'; DROP TABLE \"Users\"; --")]
+    [InlineData("кран' OR '1'='1")]
+    public void Sql_characters_are_removed_from_pattern(string search)
+    {
+        var pattern = SearchQuery.Parse(search).Expanded;
+
+        Assert.NotNull(pattern);
+        Assert.DoesNotContain("'", pattern);
+        Assert.DoesNotContain(";", pattern);
+        Assert.DoesNotContain("\"", pattern);
+    }
 }
